@@ -27,7 +27,7 @@ cd ${REPO_ROOT}/ml_examples/era5_autoencoder/
 
 export LEARNING_RATE=0.001
 export BATCH_SIZE=16
-export NUM_EPOCHS=10
+export NUM_EPOCHS=5
 
 conda activate ${CONDA_ENV}
 
