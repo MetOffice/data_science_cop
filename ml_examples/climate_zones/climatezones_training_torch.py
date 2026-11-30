@@ -318,7 +318,7 @@ def train_model(cfg: TrainConfig) -> None:
         ).to(device)
     else:
         print(f'Loading model from checkpoint {cfg.starting_checkpoint}')
-        model = torch.load(cfg.starting_checkpoint, weights_only=False).to(device)
+        model = torch.load(cfg.starting_checkpoint, weights_only=False, map_location=device).to(device)
 
     loss_fn = torch.nn.CrossEntropyLoss()
     optimizer = torch.optim.Adam(model.parameters(), lr=cfg.learning_rate)
