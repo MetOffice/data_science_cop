@@ -30,8 +30,8 @@
     [[SPICE_GPU]]
         platform = slx
         [[[directives]]]
-            --partition = gpu
-            --gres = gpu:1
+            --partition = {{SPICE_GPU_PARTITION}}
+            --gres = gpu:{{SPICE_NUM_GPUS}}
             --mem = 0
             --ntasks = 40
 
@@ -72,6 +72,7 @@
             BATCH_SIZE = {{BATCH_SIZE}}
             START_EPOCH_NUM = $((CYLC_TASK_CYCLE_POINT-1))
             NUM_EPOCHS = 1 # do 1 epoch to split up training into smaller jobs for better scheduling and reduced queue times
+            MLFLOW_RUN_NAME = {{MLFLOW_RUN_NAME}}
 
     [[evaluate_model]]
         inherit = SPICE_CPU

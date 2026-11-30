@@ -39,6 +39,9 @@ if [ ! -d ${MLFLOW_LOG_DIR} ];then
   mkdir $MLFLOW_LOG_DIR
 fi
 
+export MLFLOW_RUN_NAME=${MLFLOW_RUN_NAME:-cz_train_$(date +%Y%m%d_%H%M%S)}
+echo using MLflow run name: ${MLFLOW_RUN_NAME}
+
 conda activate ${CONDA_ENV_NAME}
 
 # Ensure MLflo  w runs from this job allocation
@@ -53,6 +56,7 @@ mlflow server \
 sleep 10
 
 
+
 if [[ "$START_EPOCH_NUM" == "0" ]]; then
   echo "Starting training from scratch"
   python "${SCRIPT_DIR}/climatezones_training_torch.py" \
@@ -61,7 +65,8 @@ if [[ "$START_EPOCH_NUM" == "0" ]]; then
     --batch-size "${BATCH_SIZE}" \
     --num-epochs "${NUM_EPOCHS}" \
     --input-dir "${TRAINING_DATA_DIR}" \
-    --output-dir "${MODEL_OUTPUT_DIR}"
+    --output-dir "${MODEL_OUTPUT_DIR}" \
+    --run-name "${MLFLOW_RUN_NAME}"
 else
   export STARTING_CHECKPOINT="${STARTING_CHECKPOINT:=${MODEL_OUTPUT_DIR}/cz_checkpoint_$((START_EPOCH_NUM-1)).pth}"
   echo "Starting training from epoch ${START_EPOCH_NUM} using checkpoint ${STARTING_CHECKPOINT}"
@@ -73,6 +78,8 @@ else
   --input-dir "${TRAINING_DATA_DIR}" \
   --output-dir "${MODEL_OUTPUT_DIR}" \
   --start-epoch-num "${START_EPOCH_NUM}" \
-  --starting-checkpoint "${STARTING_CHECKPOINT}"
+  --starting-checkpoint "${STARTING_CHECKPOINT}"\
+    --run-name "${MLFLOW_RUN_NAME}"
+
 fi
 

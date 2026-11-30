@@ -34,6 +34,8 @@ class TrainConfig:
     start_epoch_num: int
     output_dir: Path
     input_dir: Path
+    resolution: str
+    run_name: str | None
 
 class ClimateZonesDataset(torch.utils.data.Dataset):
     """PyTorch dataset wrapper for climate-zone tabular data."""
@@ -114,6 +116,12 @@ def parse_args() -> TrainConfig:
         help="Path to checkpoint to start training from. If not provided, then it is a cold start to train from randomised weights",
         default=None,
     )
+    parser.add_argument(
+        '--run-name',
+        type=str,
+        default=None,
+        help='The name of the MLflow run',
+    )
 
     parser.add_argument(
         '--start-epoch-num',
@@ -136,6 +144,14 @@ def parse_args() -> TrainConfig:
         default=None,
     )
 
+    parser.add_argument(
+        '--resolution',
+        type=str,
+        help='Resolution of the training data',
+        default="1.0",
+    )
+
+
     args = parser.parse_args()
 
     if args.starting_checkpoint is None:
@@ -152,6 +168,7 @@ def parse_args() -> TrainConfig:
         start_epoch_num = start_epoch_num,
         output_dir=args.output_dir,
         input_dir=args.input_dir,
+        run_name=args.run_name,
     )
 
 
@@ -214,7 +231,7 @@ def prepare_data(cmd_config: TrainConfig, tutorial_config: Dict) -> Tuple[pd.Dat
 
 
     resolutions_dict = {float(k): v for k, v in tutorial_config["resolutions_names"].items()}
-    current_res = 1.0
+    current_res = float(cmd_config.resolution)
     ml_ready_fname_template = tutorial_config["csv_out_template"]
     mlready_data_path = ml_ready_dir / ml_ready_fname_template.format(
         resolution=resolutions_dict[current_res]
@@ -329,8 +346,11 @@ def train_model(cfg: TrainConfig) -> None:
         "input_scale": [float(v) for v in scaler.scale_],
         "target_classes": [str(c) for c in label_encoder.classes_],
     }
+    run_kwargs = {"experiment_id": exp.experiment_id}
+    if cfg.run_name is not None:
+        run_kwargs["run_name"] = cfg.run_name
 
-    with mlflow.start_run(experiment_id=exp.experiment_id) as current_run:
+    with mlflow.start_run(**run_kwargs) as current_run:
         print(f"MLflow run id: {current_run.info.run_id}")
         mlflow.log_params(training_params)
         if start_epoch == 0:
