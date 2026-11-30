@@ -8,10 +8,10 @@ export REQUIREMENTS_FILE=$1
 export ENV_NAME=$2
 export TARGET=$3
 
-if [$TARGET == "gpu"]; then
+if [ "$TARGET" = "gpu" ]; then
 
     echo targeting GPU, setting cuda override
-    export CONDA_CUDA_OVERRIDE=13.2
+    export CONDA_OVERRIDE_CUDA=13.2
 else
     echo targeting platform $TARGET
 fi
