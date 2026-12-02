@@ -8,6 +8,8 @@ Run with::
 """
 
 import json
+import os
+import subprocess
 from pathlib import Path
 
 import numpy
@@ -161,9 +163,89 @@ def test_calculate_confusion_matrix():
 
 def test_parse_args_defaults():
     cfg = cze.parse_args([])
-    assert cfg.model_path == Path("cz_model.pth")
+    assert cfg.model_path == Path("experiments/climate_zones/models/cz_model.pth")
     assert cfg.resolution == 1.0
 
+
+def test_parse_args_config_and_cli_precedence(tmp_path, tutorial_config):
+    tutorial_config.update({
+        "exp_dir": str(tmp_path / "experiment"),
+        "training_data_dir": str(tmp_path / "data"),
+        "model_output_dir": str(tmp_path / "models"),
+        "evaluation_dir": str(tmp_path / "results"),
+        "resolution": 0.5,
+    })
+    config_path = tmp_path / "config.json"
+    config_path.write_text(json.dumps(tutorial_config))
+    args = ["--config-path", str(config_path)]
+    cfg = cze.parse_args(args)
+    assert cfg.exp_dir == tmp_path / "experiment"
+    assert cfg.training_data_dir == tmp_path / "data"
+    assert cfg.model_path == tmp_path / "models" / "cz_model.pth"
+    assert cfg.stats_path == tmp_path / "models" / "stats.json"
+    assert cfg.evaluation_dir == tmp_path / "results"
+    assert cfg.resolution == 0.5
+
+    cfg = cze.parse_args(args + [
+        "--exp-dir", str(tmp_path / "other experiment"),
+        "--model-output-dir", str(tmp_path / "other models"),
+        "--training-datadir", str(tmp_path / "other data"),
+        "--evaluation-dir", str(tmp_path / "other results"),
+        "--resolution", "1.0",
+    ])
+    assert cfg.exp_dir == tmp_path / "other experiment"
+    assert cfg.model_path == tmp_path / "other models" / "cz_model.pth"
+    assert cfg.training_data_dir == tmp_path / "other data"
+    assert cfg.evaluation_dir == tmp_path / "other results"
+    assert cfg.resolution == 1.0
+
+
+def test_parse_args_platform_and_artifact_fallbacks(tmp_path, tutorial_config):
+    config_path = tmp_path / "config.json"
+    config_path.write_text(json.dumps(tutorial_config))
+    cfg = cze.parse_args([
+        "--config-path", str(config_path), "--exp-dir", str(tmp_path / "exp"),
+        "--model-path", str(tmp_path / "custom.pth"),
+        "--stats-path", str(tmp_path / "custom.json"),
+    ])
+    assert cfg.training_data_dir == tmp_path / "climate_zones" / "ml_ready"
+    assert cfg.model_output_dir == tmp_path / "exp" / "models"
+    assert cfg.evaluation_dir == tmp_path / "exp" / "evaluation"
+    assert cfg.model_path == tmp_path / "custom.pth"
+    assert cfg.stats_path == tmp_path / "custom.json"
+
+
+@pytest.mark.parametrize("env_only", [False, True])
+def test_evaluation_launcher_exports_arguments(tmp_path, env_only):
+    script = Path(cze.__file__).with_name("run_climate_zones_evaluation.sh")
+    command = '''
+conda() { printf 'conda:%s\\n' "$*"; }
+python() {
+    printf 'env:%s\\n' "$REPO_ROOT" "$EXP_DIR" "$TRAINING_DATADIR" "$MODEL_OUTPUT_DIR" "$CONDA_ENV"
+    printf 'arg:%s\\n' "$@"
+}
+export -f conda python
+bash "$@"
+'''
+    values = [str(tmp_path / name) for name in ("repo root", "experiment", "data", "models")]
+    env = os.environ.copy()
+    if env_only:
+        env.update(zip(
+            ("REPO_ROOT", "EXP_DIR", "TRAINING_DATADIR", "MODEL_OUTPUT_DIR", "CONDA_ENV"),
+            [*values, "test_env"],
+        ))
+    args = [] if env_only else [*values, "test_env", "--resolution", "0.5"]
+    result = subprocess.run(
+        ["bash", "-c", command, "launcher-test", str(script), *args],
+        check=True, capture_output=True, text=True, env=env,
+    )
+    for value in [*values, "test_env"]:
+        assert f"env:{value}\n" in result.stdout
+    assert "conda:activate test_env" in result.stdout
+    assert "arg:--training-data-dir" in result.stdout
+    assert "arg:--model-output-dir" in result.stdout
+    if not env_only:
+        assert "arg:--resolution\narg:0.5\n" in result.stdout
 
 
 

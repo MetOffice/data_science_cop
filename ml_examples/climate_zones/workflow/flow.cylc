@@ -48,13 +48,11 @@
 
     [[data_prep]]
     inherit = SPICE_CPU
-    script = """{{REPO_ROOT}}/{{SCRIPT_REL_DIR}}/run_climate_zones_data_prep.sh {{REPO_ROOT}} {{TRAINING_DATA_DIR}} {{CONDA_ENV_NAME}}"""
+    script = """{{REPO_ROOT}}/{{SCRIPT_REL_DIR}}/run_climate_zones_data_prep.sh {{REPO_ROOT}} {{TRAINING_DATA_DIR}} {{RESOLUTION}} {{CONDA_ENV_NAME}}"""
     execution time limit = PT1H
         [[[directives]]]
             --ntasks = 8
             --mem = 64G
-        [[[environment]]]
-            RESOLUTIONS="{{RESOLUTIONS}}"
 
 
 
@@ -62,10 +60,10 @@
         inherit = SPICE_GPU
         execution time limit = PT20M
         # need to specify the output file for each epoch explicitly
-        script = """{{REPO_ROOT}}/{{SCRIPT_REL_DIR}}/run_climate_zones_training.sh {{REPO_ROOT}} {{ARTIFACTS_DIR}} {{TRAINING_DATA_DIR}} {{MODEL_OUTPUT_DIR}} {{CONDA_ENV_NAME}} """
+        script = """{{REPO_ROOT}}/{{SCRIPT_REL_DIR}}/run_climate_zones_training.sh {{REPO_ROOT}} {{ARTIFACTS_DIR}} {{TRAINING_DATA_DIR}} {{MODEL_OUTPUT_DIR}} {{RESOLUTION}} {{CONDA_ENV_NAME}} """
         [[[directives]]]
             --ntasks = 4
-            --mem = 32G
+            --mem = 128G
 
         [[[environment]]]
             LEARNING_RATE = {{LEARNING_RATE}}
@@ -76,7 +74,7 @@
 
     [[evaluate_model]]
         inherit = SPICE_CPU
-        script = """{{REPO_ROOT}}/{{SCRIPT_REL_DIR}}/run_climate_zones_evaluation.sh {{REPO_ROOT}} {{TRAINING_DATA_DIR}} {{MODEL_OUTPUT_DIR}} {{EVALUATION_DIR}} {{CONDA_ENV_NAME}}"""
+        script = """{{REPO_ROOT}}/{{SCRIPT_REL_DIR}}/run_climate_zones_evaluation.sh {{REPO_ROOT}} {{TRAINING_DATA_DIR}} {{MODEL_OUTPUT_DIR}} {{EVALUATION_DIR}} {{RESOLUTION}} {{CONDA_ENV_NAME}}"""
         execution time limit = PT20M
         # need to specify the output file for each epoch explicitly
         [[[directives]]]

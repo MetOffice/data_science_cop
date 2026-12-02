@@ -165,10 +165,11 @@ def parse_args() -> TrainConfig:
         batch_size=args.batch_size,
         num_epochs=args.num_epochs,
         starting_checkpoint=args.starting_checkpoint,
-        start_epoch_num = start_epoch_num,
+        start_epoch_num=start_epoch_num,
         output_dir=args.output_dir,
         input_dir=args.input_dir,
         run_name=args.run_name,
+        resolution=args.resolution,
     )
 
 
@@ -237,7 +238,9 @@ def prepare_data(cmd_config: TrainConfig, tutorial_config: Dict) -> Tuple[pd.Dat
         resolution=resolutions_dict[current_res]
     )
 
-    if not mlready_data_path.is_file():
+    if mlready_data_path.is_file():
+        print(f"Loading ML-ready CSV: {mlready_data_path}")
+    else:
         raise FileNotFoundError(f"ML-ready CSV not found: {mlready_data_path}")
 
     zones_df = pd.read_csv(mlready_data_path)

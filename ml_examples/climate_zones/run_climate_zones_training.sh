@@ -15,7 +15,8 @@ export REPO_ROOT=$1
 export LOG_DIR=$2
 export TRAINING_DATA_DIR=$3
 export MODEL_OUTPUT_DIR=$4
-export CONDA_ENV_NAME=$5
+export RESOLUTION=$5
+export CONDA_ENV_NAME=$6
 
 
 export LEARNING_RATE=${LEARNING_RATE:-"0.001"}
@@ -66,7 +67,8 @@ if [[ "$START_EPOCH_NUM" == "0" ]]; then
     --num-epochs "${NUM_EPOCHS}" \
     --input-dir "${TRAINING_DATA_DIR}" \
     --output-dir "${MODEL_OUTPUT_DIR}" \
-    --run-name "${MLFLOW_RUN_NAME}"
+    --run-name "${MLFLOW_RUN_NAME}" \
+    --resolution "${RESOLUTION}"
 else
   export STARTING_CHECKPOINT="${STARTING_CHECKPOINT:=${MODEL_OUTPUT_DIR}/cz_checkpoint_$((START_EPOCH_NUM-1)).pth}"
   echo "Starting training from epoch ${START_EPOCH_NUM} using checkpoint ${STARTING_CHECKPOINT}"
@@ -79,7 +81,8 @@ else
   --output-dir "${MODEL_OUTPUT_DIR}" \
   --start-epoch-num "${START_EPOCH_NUM}" \
   --starting-checkpoint "${STARTING_CHECKPOINT}"\
-    --run-name "${MLFLOW_RUN_NAME}"
+    --run-name "${MLFLOW_RUN_NAME}" \
+    --resolution "${RESOLUTION}"
 
 fi
 

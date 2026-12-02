@@ -58,7 +58,7 @@ class DataPrepConfig:
     config_path: Path
     root_data_dir: Optional[Path]
     output_dir: Optional[Path]
-    resolutions: Optional[List[float]]
+    resolution: float
     num_processes: int
     file_format: str
 
@@ -96,11 +96,10 @@ def parse_args(argv: Optional[List[str]] = None) -> DataPrepConfig:
         "Defaults to '<root-data-dir>/ml_ready'",
     )
     parser.add_argument(
-        "--resolutions",
+        "--resolution",
         type=float,
-        nargs="+",
-        default=None,
-        help="Resolutions in degrees to process. Defaults to all in the config",
+        default=1.0,
+        help="Resolution in degrees to process. Defaults to 1.0",
     )
     parser.add_argument(
         "--num-processes",
@@ -113,15 +112,14 @@ def parse_args(argv: Optional[List[str]] = None) -> DataPrepConfig:
         default=DEFAULT_FORMAT,
         help="File extension of the source data files",
     )
-    args = parser.parse_args(argv)
+    args = parser.parse_args()
     if args.num_processes < 1:
         parser.error("--num-processes must be at least 1")
-
     return DataPrepConfig(
         config_path=args.config_path,
         root_data_dir=args.root_data_dir,
         output_dir=args.output_dir,
-        resolutions=args.resolutions,
+        resolution=args.resolution,
         num_processes=args.num_processes,
         file_format=args.file_format,
     )
@@ -417,37 +415,31 @@ def run_data_prep(cfg: DataPrepConfig) -> Dict[float, Path]:
     print(f"Reading data from {root_data_dir}, writing to {output_dir}")
 
     all_resolutions = {float(k): v for k, v in tutorial_config["resolutions_names"].items()}
-    if cfg.resolutions is None:
-        resolutions = all_resolutions
-    else:
-        unknown = set(cfg.resolutions) - set(all_resolutions)
-        if unknown:
-            raise ValueError(f"Resolutions {sorted(unknown)} not in config {sorted(all_resolutions)}")
-        resolutions = {r: all_resolutions[r] for r in cfg.resolutions}
-
+    print(type(all_resolutions))
+    select_resolutions = {cfg.resolution: all_resolutions[cfg.resolution]}
     group_lookup, subgroup_lookup = get_class_lookups(tutorial_config["climate_subgroups"])
     data_paths = build_data_paths(
         root_data_dir,
         get_time_periods(tutorial_config),
         tutorial_config["dataset_prefix"],
-        resolutions,
+        select_resolutions,
         cfg.file_format,
         tutorial_config["time_dir_template"],
         tutorial_config["fname_template"],
     )
     task_args, inter_paths = build_tasks(
-        data_paths, resolutions, output_dir, group_lookup, subgroup_lookup
+        data_paths, select_resolutions, output_dir, group_lookup, subgroup_lookup
     )
 
     merged_paths = {}
     with multiprocessing.Pool(cfg.num_processes) as pool:
         # Process coarsest resolution first, as it is quickest.
-        for res in sorted(resolutions, reverse=True):
+        for res in sorted(select_resolutions, reverse=True):
             print(f"processing resolution {res}")
             # Results are discarded and re-read from disk later to reduce memory usage.
             pool.starmap(process_period_scenario, task_args[res])
             out_path = output_dir / tutorial_config["csv_out_template"].format(
-                resolution=resolutions[res]
+                resolution=select_resolutions[res]
             )
             merge_intermediate_files(inter_paths[res], out_path)
             print(f"written {out_path}")
@@ -455,9 +447,9 @@ def run_data_prep(cfg: DataPrepConfig) -> Dict[float, Path]:
     return merged_paths
 
 
-def main(argv: Optional[List[str]] = None) -> None:
+def main() -> None:
     """Parse arguments and run the data preparation."""
-    cfg = parse_args(argv)
+    cfg = parse_args()
     start_dt = datetime.datetime.now()
     run_data_prep(cfg)
     print(f"Data preparation took {datetime.datetime.now() - start_dt}")

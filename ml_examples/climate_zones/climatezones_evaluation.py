@@ -26,7 +26,12 @@ Example::
         --config-path config.json \\
         --stats-path stats.json \\
         --model-path cz_model.pth \\
-        --output-dir ./evaluation_output
+        --evaluation-dir ./evaluation_output
+
+CLI values override matching keys in ``config.json``. ``exp_dir`` defaults to
+``experiments/climate_zones``; model artifacts default to its ``models``
+subdirectory and evaluation outputs to its ``evaluation`` subdirectory.
+Relative paths are interpreted from the working directory.
 """
 
 from __future__ import annotations
@@ -71,6 +76,8 @@ class EvaluationConfig:
     resolution: float
     training_data_dir: Path
     evaluation_dir: Path
+    exp_dir: Path
+    model_output_dir: Path
 
 
 def parse_args(argv: Optional[List[str]] = None) -> EvaluationConfig:
@@ -88,50 +95,73 @@ def parse_args(argv: Optional[List[str]] = None) -> EvaluationConfig:
     parser.add_argument(
         "--config-path",
         type=Path,
-        default=Path("config.json"),
+        default=Path(__file__).with_name("config.json"),
         help="Path to the tutorial JSON config file",
     )
     parser.add_argument(
         "--stats-path",
         type=Path,
-        default=Path("stats.json"),
+        default=None,
         help="Path to JSON file of normalisation stats and target classes "
         "calculated on the training set (logged to MLflow by the training script)",
     )
     parser.add_argument(
         "--model-path",
         type=Path,
-        default=Path("cz_model.pth"),
+        default=None,
         help="Path to the PyTorch model saved by climatezones_training_torch.py",
     )
     parser.add_argument(
         "--resolution",
         type=float,
-        default=1.0,
+        default=None,
         help="Resolution of the ML-ready dataset in degrees (must be in config)",
     )
     parser.add_argument(
-        "--training-data-dir",
+        "--training-data-dir", "--training-datadir",
         type=Path,
-        default=Path.cwd(),
-        help="Directory containing the training data",
+        default=None,
+        help="Directory containing ML-ready CSVs (default: config or platform ml_ready)",
     )
     parser.add_argument(
         "--evaluation-dir",
         type=Path,
-        default=Path.cwd(),
+        default=None,
         help="Directory to write evaluation metrics and plots to",
     )
+    parser.add_argument("--exp-dir", type=Path, help="Experiment directory (default: config)")
+    parser.add_argument(
+        "--model-output-dir", type=Path,
+        help="Directory containing the trained model and stats.json (default: config)",
+    )
     args = parser.parse_args(argv)
-
+    config = load_json(args.config_path)
+    exp_dir = args.exp_dir or Path(config.get("exp_dir", "experiments/climate_zones"))
+    model_output_dir = args.model_output_dir or Path(
+        config.get("model_output_dir") or exp_dir / "models"
+    )
+    training_data_dir = args.training_data_dir
+    if training_data_dir is None:
+        training_data_dir = (
+            Path(config["training_data_dir"]) if config.get("training_data_dir")
+            else get_platform_dir(config["platform"], config) / "ml_ready"
+        )
 
     return EvaluationConfig(
         config_path=args.config_path,
-        stats_path=args.stats_path,
-        model_path=args.model_path,
-        resolution=args.resolution,
-        training_data_dir=args.training_data_dir,
-        evaluation_dir=args.evaluation_dir,
+        stats_path=args.stats_path or Path(
+            config.get("stats_path") or model_output_dir / "stats.json"
+        ),
+        model_path=args.model_path or Path(
+            config.get("model_path") or model_output_dir / config.get("model_fname", "cz_model.pth")
+        ),
+        resolution=args.resolution if args.resolution is not None else config.get("resolution", 1.0),
+        training_data_dir=training_data_dir,
+        evaluation_dir=args.evaluation_dir or Path(
+            config.get("evaluation_dir") or exp_dir / "evaluation"
+        ),
+        exp_dir=exp_dir,
+        model_output_dir=model_output_dir,
     )
 
 

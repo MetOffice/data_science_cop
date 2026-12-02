@@ -17,6 +17,31 @@ Additional notebooks - demonstrating things not part of the main learning pathwa
 
 # Running this tutorial
 
+## Evaluation launcher arguments
+
+Submit the PyTorch evaluation job with five positional arguments:
+
+```bash
+sbatch run_climate_zones_evaluation.sh \
+  /path/to/repo /path/to/experiment /path/to/ml_ready \
+  /path/to/model_artifacts dscop_pytorch --resolution 1.0
+```
+
+These are exported as `REPO_ROOT`, `EXP_DIR`, `TRAINING_DATADIR`,
+`MODEL_OUTPUT_DIR` and `CONDA_ENV`. Alternatively, export those variables before
+running the launcher without arguments. `CONFIG_PATH` can override the default
+`$REPO_ROOT/ml_examples/climate_zones/config.json`. Additional Python options can
+follow the five positional arguments.
+
+The Python CLI accepts `--exp-dir`, `--training-data-dir` (also
+`--training-datadir`), `--model-output-dir`, `--evaluation-dir`, `--resolution`,
+`--model-path` and `--stats-path`. Omitted options use the corresponding
+snake_case config keys. A null `training_data_dir` uses the platform's
+`climate_zones/ml_ready` directory; null `model_output_dir` and `evaluation_dir`
+use `<exp_dir>/models` and `<exp_dir>/evaluation`. The model directory should
+contain `cz_model.pth` (or `model_fname` from config) and `stats.json`.
+Relative paths are resolved from the working directory.
+
 This tutorial has been tested on the scitools ml community environment, which can be accessed as follows:
 - Met Office:
   - From the command line - Load the module from the commend line `module load scitools/community/ml`.
@@ -69,6 +94,5 @@ The configuration is done the `flow.opt` file, which is supplied as an argument 
 cd workflow
 cylc vip --workflow-name my_training_demo --set-file flow.opt   
 ``` 
-
 
 
