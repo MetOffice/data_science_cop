@@ -57,13 +57,22 @@
 
 
     [[train_model]]
+{% if USE_GPU %}
         inherit = SPICE_GPU
+{% else %}
+        inherit = SPICE_CPU
+{% endif %}
         execution time limit = PT20M
         # need to specify the output file for each epoch explicitly
         script = """{{REPO_ROOT}}/{{SCRIPT_REL_DIR}}/run_climate_zones_training.sh {{REPO_ROOT}} {{ARTIFACTS_DIR}} {{TRAINING_DATA_DIR}} {{MODEL_OUTPUT_DIR}} {{RESOLUTION}} {{CONDA_ENV_NAME}} """
         [[[directives]]]
+{% if USE_GPU %}
             --ntasks = 4
-            --mem = 128G
+            --mem = 32G
+{% else %}
+            --ntasks = 1
+{% endif %}
+
 
         [[[environment]]]
             LEARNING_RATE = {{LEARNING_RATE}}

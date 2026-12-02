@@ -71,7 +71,15 @@ if [[ "$START_EPOCH_NUM" == "0" ]]; then
     --resolution "${RESOLUTION}"
 else
   export STARTING_CHECKPOINT="${STARTING_CHECKPOINT:=${MODEL_OUTPUT_DIR}/cz_checkpoint_$((START_EPOCH_NUM-1)).pth}"
+  export OPTIMIZER_CHECKPOINT="${OPTIMIZER_CHECKPOINT:=${MODEL_OUTPUT_DIR}/cz_optimizer_$((START_EPOCH_NUM-1)).pth}"
   echo "Starting training from epoch ${START_EPOCH_NUM} using checkpoint ${STARTING_CHECKPOINT}"
+  OPTIMIZER_ARGS=()
+  if [[ -f "${OPTIMIZER_CHECKPOINT}" ]]; then
+    echo "Restoring optimizer state from ${OPTIMIZER_CHECKPOINT}"
+    OPTIMIZER_ARGS=(--optimizer-checkpoint "${OPTIMIZER_CHECKPOINT}")
+  else
+    echo "Optimizer checkpoint ${OPTIMIZER_CHECKPOINT} not found, a new optimizer will be initialised"
+  fi
   python "${SCRIPT_DIR}/climatezones_training_torch.py" \
   --config-path "${CONFIG_PATH}" \
   --learning-rate "${LEARNING_RATE}" \
@@ -80,7 +88,8 @@ else
   --input-dir "${TRAINING_DATA_DIR}" \
   --output-dir "${MODEL_OUTPUT_DIR}" \
   --start-epoch-num "${START_EPOCH_NUM}" \
-  --starting-checkpoint "${STARTING_CHECKPOINT}"\
+  --starting-checkpoint "${STARTING_CHECKPOINT}" \
+  ${OPTIMIZER_ARGS[@]+"${OPTIMIZER_ARGS[@]}"} \
     --run-name "${MLFLOW_RUN_NAME}" \
     --resolution "${RESOLUTION}"
 

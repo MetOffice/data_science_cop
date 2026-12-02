@@ -77,6 +77,11 @@ python climatezones_training_torch.py \
   --num-epochs 10
 ```
 
+Each epoch writes `cz_checkpoint_{epoch}.pth` (full model) and `cz_optimizer_{epoch}.pth` (epoch, model state and
+Adam optimizer state). To resume training, pass `--starting-checkpoint`, `--start-epoch-num` and optionally
+`--optimizer-checkpoint` to restore the optimizer state; if omitted, a new optimizer is initialised.
+`run_climate_zones_training.sh` passes the optimizer checkpoint automatically when it exists.
+
 ### Submit to SLURM
 Edit environment variables at the top of `run_climatezones_training.sh`, then submit:
 
