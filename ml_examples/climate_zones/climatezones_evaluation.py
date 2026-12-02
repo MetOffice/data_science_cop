@@ -337,7 +337,7 @@ def load_model(model_path: Path) -> Tuple[torch.nn.Module, torch.device]:
 
     model = torch.load(model_path,
                        weights_only=False,
-                       map_location=torch.device('cpu'),
+                       map_location=device,
                        )
     model.eval()
     return model, device
