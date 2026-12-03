@@ -22,7 +22,7 @@ by the training script.
 
 Example::
 
-    python climatezones_evaluation.py \\
+    python climatezones_evaluation_torch.py \\
         --config-path config.json \\
         --stats-path stats.json \\
         --model-path cz_model.pth \\
@@ -502,7 +502,7 @@ def evaluate(cfg: EvaluationConfig) -> pandas.DataFrame:
 
     train_df, val_df, test_df, stats_dict, predictors = _get_data_splits(cfg, tutorial_config)
 
-    print(f"Train class counts:\n{train_df[tutorial_config['target_var']].value_counts()}")
+    print(f"Train class counts:\n{train_df[tutorial_config['target_variable']].value_counts()}")
 
     # Apply the same transforms as were used on the training data.
     input_scaler = build_input_scaler(stats_dict)
@@ -511,7 +511,7 @@ def evaluate(cfg: EvaluationConfig) -> pandas.DataFrame:
     xy_splits = prepare_splits(
         dict(zip(SPLIT_NAMES, (train_df, val_df, test_df))),
         predictors,
-        tutorial_config['target_var'],
+        tutorial_config['target_variable'],
         input_scaler,
         target_encoder,
     )
@@ -525,13 +525,13 @@ def evaluate(cfg: EvaluationConfig) -> pandas.DataFrame:
 
     cfg.evaluation_dir.mkdir(parents=True, exist_ok=True)
 
-    metrics_df = calculate_metrics(y_true_pred, class_labels, tutorial_config["target_var"])
-    metrics_path = cfg.evaluation_dir / f"climate_zones_{tutorial_config['target_var']}_metrics.csv"
+    metrics_df = calculate_metrics(y_true_pred, class_labels, tutorial_config["target_variable"])
+    metrics_path = cfg.evaluation_dir / f"climate_zones_{tutorial_config['target_variable']}_metrics.csv"
     metrics_df.to_csv(metrics_path, index=False)
     print(f"Metrics written to {metrics_path}\n{metrics_df}")
 
-    fig = plot_metrics(metrics_df, list(SPLIT_NAMES), tutorial_config["target_var"])
-    fig.savefig(cfg.evaluation_dir / f"climate_zones_{tutorial_config['target_var']}_metrics.png")
+    fig = plot_metrics(metrics_df, list(SPLIT_NAMES), tutorial_config["target_variable"])
+    fig.savefig(cfg.evaluation_dir / f"climate_zones_{tutorial_config['target_variable']}_metrics.png")
     matplotlib.pyplot.close(fig)
 
     for split_name, (y_true, y_pred) in y_true_pred.items():
@@ -539,7 +539,7 @@ def evaluate(cfg: EvaluationConfig) -> pandas.DataFrame:
         fig = plot_confusion_matrix(
             conf_matrix, class_labels, f"climatezones_confusion matrix ({split_name})"
         )
-        fig.savefig(cfg.evaluation_dir / f"climate_zones_{tutorial_config['target_var']}_{split_name}.png")
+        fig.savefig(cfg.evaluation_dir / f"climate_zones_{tutorial_config['target_variable']}_{split_name}.png")
         matplotlib.pyplot.close(fig)
 
     return metrics_df

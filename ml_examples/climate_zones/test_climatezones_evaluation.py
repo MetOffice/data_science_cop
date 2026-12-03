@@ -1,6 +1,6 @@
 # (C) British Crown Copyright 2017-2026, Met Office.
 # Please see LICENSE.md for license details.
-"""Tests for the key functions in ``climatezones_evaluation.py``.
+"""Tests for the key functions in ``climatezones_evaluation_torch.py``.
 
 Run with::
 
@@ -17,7 +17,7 @@ import pandas
 import pytest
 import torch
 
-import climatezones_evaluation as cze
+import climatezones_evaluation_torch as cze
 from climatezones_training_torch import ClimateZoneClassifier
 
 CLASSES = ["A", "B", "C", "D", "E"]
@@ -217,7 +217,7 @@ def test_parse_args_platform_and_artifact_fallbacks(tmp_path, tutorial_config):
 
 @pytest.mark.parametrize("env_only", [False, True])
 def test_evaluation_launcher_exports_arguments(tmp_path, env_only):
-    script = Path(cze.__file__).with_name("run_climate_zones_evaluation.sh")
+    script = Path(cze.__file__).with_name("run_climate_zones_evaluation_torch.sh")
     command = '''
 conda() { printf 'conda:%s\\n' "$*"; }
 python() {

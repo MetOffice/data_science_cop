@@ -13,10 +13,7 @@
   "resolution": 1.0,
   "test_fraction": 0.1,
   "val_fraction": 0.1,
-  "target_var": "climate_group",
-  "test_fraction": 0.1,
-  "val_fraction": 0.1,
-  "target_var": "climate_group",
+  "target_variable": "climate_group",
   "climate_subgroups": {
     "non-land": "None",
     "Af": "Tropical, rainforest",

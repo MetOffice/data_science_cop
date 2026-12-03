@@ -22,7 +22,7 @@ Additional notebooks - demonstrating things not part of the main learning pathwa
 Submit the PyTorch evaluation job with five positional arguments:
 
 ```bash
-sbatch run_climate_zones_evaluation.sh \
+sbatch run_climate_zones_evaluation_torch.sh \
   /path/to/repo /path/to/experiment /path/to/ml_ready \
   /path/to/model_artifacts dscop_pytorch --resolution 1.0
 ```
