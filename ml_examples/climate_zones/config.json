@@ -5,6 +5,15 @@
         "jasmin": "/gws/ssde/j25b/mohc_shared/dscop/"
     },
     "random_seed": 12345,
+    "exp_dir": "experiments/climate_zones",
+    "training_data_dir": null,
+    "model_output_dir": null,
+    "resolution": 1.0,
+    "learning_rate": 0.001,
+    "batch_size": 16,
+    "num_epochs": 10,
+    "start_epoch_num": 0,
+    "starting_checkpoint": null,
     "climate_subgroups": {
         "non-land": "None",
          "Af": "Tropical, rainforest",
