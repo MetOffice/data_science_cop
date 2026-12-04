@@ -37,6 +37,7 @@ class TrainConfig:
     input_dir: Path
     resolution: str
     run_name: str | None
+    num_workers: int
 
 class ClimateZonesDataset(torch.utils.data.Dataset):
     """PyTorch dataset wrapper for climate-zone tabular data."""
@@ -163,6 +164,12 @@ def parse_args() -> TrainConfig:
         default="1.0",
     )
 
+    parser.add_argument(
+        '--num-workers',
+        type=int,
+        help='Number of workers for data loading',
+        default=4,
+    )
 
     args = parser.parse_args()
 
@@ -318,13 +325,13 @@ def train_model(cfg: TrainConfig) -> None:
         cz_train_ds,
         batch_size=cfg.batch_size,
         shuffle=True,
-        num_workers=1,
+        num_workers=cfg.num_workers,
     )
     val_loader = torch.utils.data.DataLoader(
         cz_val_ds,
         batch_size=cfg.batch_size,
         shuffle=False,
-        num_workers=1,
+        num_workers=cfg.num_workers,
     )
     start_epoch = cfg.start_epoch_num
     max_epoch = start_epoch + cfg.num_epochs

@@ -15,17 +15,21 @@ In this series of tutorial notebooks, we willlearn how to build a machine learni
 Additional notebooks - demonstrating things not part of the main learning pathway:
 - [Data Preparation](ClimateZones_DataPrep.ipynb)
 
-# Running this tutorial
+# Running Batch Mode
 
-## Evaluation launcher arguments
+In addition to the tutorial notebooks, there are also python script versions of the files. These primarily exist to demonstrate how to run this code on various platforms with access to more resources, as is often needed for larger ML training jobs. The scripts differ from the notebooks, in that they only focus on the pytorch implementation, as this library is able to scale up to use gpus effectively, unlike scikit-learn, which was used for instructional purposes. So there is not a direct comparison between the notebooks and the scripts.
 
-Submit the PyTorch evaluation job with five positional arguments:
+This tutorial presents various ways of running the tutorial:
+* run python script directly. Requires setting up various elements expected by the script
+* use the `run_*` scripts to run from the command line on the current host.
+* use the `submit*` scripts to submit the job to a slurm cluster.
 
-```bash
-sbatch run_climate_zones_evaluation_torch.sh \
-  /path/to/repo /path/to/experiment /path/to/ml_ready \
-  /path/to/model_artifacts dscop_pytorch --resolution 1.0
-```
+
+## Batch submission
+
+To submit to a slurm cluster, you can use sbatch directly yourself to submit a `run_*` script, or use the `submit_*` scripts which do a lot of setup for you. These take various command line arguments to enable portability.
+
+Typical usage is ./submit_climate_zones_train_torch
 
 These are exported as `REPO_ROOT`, `EXP_DIR`, `TRAINING_DATADIR`,
 `MODEL_OUTPUT_DIR` and `CONDA_ENV`. Alternatively, export those variables before
@@ -42,12 +46,15 @@ use `<exp_dir>/models` and `<exp_dir>/evaluation`. The model directory should
 contain `cz_model.pth` (or `model_fname` from config) and `stats.json`.
 Relative paths are resolved from the working directory.
 
+### Environments 
+
 This tutorial has been tested on the scitools ml community environment, which can be accessed as follows:
 - Met Office:
   - From the command line - Load the module from the commend line `module load scitools/community/ml`.
   - In Jupyterhub - select the `ml-0.1.0 Python` kernel for the each of the notebooks.
 - Other platforms: Create a conda environment based on the [scitools ml yaml file](https://github.com/MetOffice/ssstack/blob/main/environments/ml-0.1.0.yml)
 
+An alternative smaller environment is available in this repo at `envirinments
 # Climate Zones CLI
 
 In addition to the notebooks that make up the tutorial, there are also python script versions, to demonstrate how the training can be run as a script. There is also a batch wrapper script to demonstrate how it can be submitted to a  compute cluster through the slurm batch scheduler, or run as part of a cylc workflow. 
@@ -83,8 +90,6 @@ Adam optimizer state). To resume training, pass `--starting-checkpoint`, `--star
 `run_climate_zones_training.sh` passes the optimizer checkpoint automatically when it exists.
 
 ### Submit to SLURM
-Edit environment variables at the top of `run_climatezones_training.sh`, then submit:
-
 ```bash
 sbatch run_climatezones_training.sh /path/to/repo /path/tyo/log/dir /path/to/input/dir/ /pat5h/to/data/output/dir $CONDA_ENV_NAME
 ```
