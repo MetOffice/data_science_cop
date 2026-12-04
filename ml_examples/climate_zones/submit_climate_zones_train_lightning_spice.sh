@@ -21,6 +21,6 @@ export STD_ERR_PATH=${LOG_DIR}/${JOBNAME}.err
 
 echo Writing logs to $STD_OUT_PATH and $STD_ERR_PATH
 
-sbatch $SPICE_GPU_ARGS -o $STD_OUT_PATH -e $STD_ERR_PATH -J ${JOBNAME} run_climate_zones_train_lightning.sh ${REPO_ROOT} ${LOG_DIR} ${TRAINING_DATA_DIR} ${MODEL_OUTPUT_DIR} ${RESOLUTION} ${CONDA_ENV_NAME}
+echo sbatch $SPICE_GPU_ARGS -o $STD_OUT_PATH -e $STD_ERR_PATH -J ${JOBNAME} run_climate_zones_train_lightning.sh ${REPO_ROOT} ${LOG_DIR} ${TRAINING_DATA_DIR} ${MODEL_OUTPUT_DIR} ${RESOLUTION} ${CONDA_ENV_NAME}
 
 

@@ -29,12 +29,13 @@ export WEATHERBENCH_NORM_DIR=$TRAINING_DATA_DIR
 
 export LEARNING_RATE=${LEARNING_RATE:-0.001}
 export BATCH_SIZE=${BATCH_SIZE:-16}
-export NUM_EPOCHS=${NUM_EPOCHS:-2}
+export NUM_EPOCHS=${NUM_EPOCHS:-10}
+export NUM_DATA_WORKERS=${NUM_DATA_WORKERS:-4}
 
 
 conda activate ${CONDA_ENV}
 
-python train_era5_autoencoder_lightning.py --dev  --config-path config.json --model-out-dir ${USER_EXP_DIR} --batch-size=${BATCH_SIZE} --num-epochs ${NUM_EPOCHS} --learning-rate ${LEARNING_RATE} --data-dir $WEATHERBENCH_NORM_DIR  # --mlflow-url "http://localhost" --mlflow-port ${MLFLOW_PORT}
+python train_era5_autoencoder_lightning.py --config-path config.json --model-out-dir ${USER_EXP_DIR} --batch-size=${BATCH_SIZE} --num-epochs ${NUM_EPOCHS} --learning-rate ${LEARNING_RATE} --data-dir $WEATHERBENCH_NORM_DIR  --num-data-workers ${NUM_DATA_WORKERS} #--mlflow-url "http://localhost" --mlflow-port ${MLFLOW_PORT}
 
 export END_TIME=$(date '+%Y-%m-%d %H:%M:%S')
 echo job ran from $START_TIME to $END_TIME

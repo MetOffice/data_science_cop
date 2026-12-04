@@ -91,7 +91,7 @@ class WeatherbenchDataset(torch.utils.data.Dataset):
         )
         return select_tensor
 
-def create_data_loaders(wb_arco_path, var_subset, pl_subset, batch_size, train_interval, val_interval, dev=False):
+def create_data_loaders(wb_arco_path, var_subset, pl_subset, batch_size, train_interval, val_interval, num_data_workers, dev=False):
     """
     """
     wb_train_ds = WeatherbenchDataset(wb_arco_path, 
@@ -123,13 +123,13 @@ def create_data_loaders(wb_arco_path, var_subset, pl_subset, batch_size, train_i
     wb_train_loader = torch.utils.data.DataLoader(train_loader_ds,
                                                batch_size=batch_size,
                                                shuffle=True,
-                                               num_workers=0,
+                                               num_workers=num_data_workers,
                                               )
     
     wb_val_loader = torch.utils.data.DataLoader(val_loader_ds,
                                              batch_size=batch_size,
                                              shuffle=False,
-                                             num_workers=0,
+                                             num_workers=num_data_workers,
                                             )
     return (wb_train_ds, wb_train_loader, wb_val_ds, wb_val_loader)
 
@@ -333,6 +333,7 @@ def get_cmd_args():
     parser.add_argument('--dev', dest='dev', action='store_true', help='train on a subset of 100 samples for faster debugging')
     parser.add_argument('--mlflow-url',dest='mlflow_url',type=str,default='')
     parser.add_argument('--mlflow-port',dest='mlflow_port', type=int,default=4455)
+    parser.add_argument('--num-data-workers',dest='num_data_workers', type=int, default=4)
 
     cmd_args = parser.parse_args()
     return cmd_args
@@ -380,6 +381,7 @@ def main():
                                                                                    cmd_args.batch_size,
                                                                                    train_interval,
                                                                                    val_interval,
+                                                                                   num_data_workers=cmd_args.num_data_workers,
                                                                                    dev=cmd_args.dev,
                                                                                   )
     print(f'using data at {wb_arco_path}')
