@@ -12,6 +12,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Tuple
+import datetime
 
 import mlflow
 import numpy as np
@@ -29,7 +30,14 @@ class TrainConfig:
     learning_rate: float
     batch_size: int
     num_epochs: int
-
+    starting_checkpoint: Path
+    optimizer_checkpoint: Path | None
+    start_epoch_num: int
+    output_dir: Path
+    input_dir: Path
+    resolution: str
+    run_name: str | None
+    num_workers: int
 
 class ClimateZonesDataset(torch.utils.data.Dataset):
     """PyTorch dataset wrapper for climate-zone tabular data."""
@@ -104,13 +112,88 @@ def parse_args() -> TrainConfig:
         required=True,
         help="Number of training epochs",
     )
+    parser.add_argument(
+        "--starting-checkpoint",
+        type=Path,
+        help="Path to checkpoint to start training from. If not provided, then it is a cold start to train from randomised weights",
+        default=None,
+    )
+    parser.add_argument(
+        "--optimizer-checkpoint",
+        type=Path,
+        help=(
+            "Path to a training-state checkpoint (as saved by this script, containing the "
+            "optimizer state, model state and epoch) used to restore the optimizer when "
+            "resuming training. Only used if a starting checkpoint is provided. If not "
+            "provided, a new optimizer is initialised."
+        ),
+        default=None,
+    )
+    parser.add_argument(
+        '--run-name',
+        type=str,
+        default=None,
+        help='The name of the MLflow run',
+    )
+
+    parser.add_argument(
+        '--start-epoch-num',
+        type=int,
+        default=0,
+        help='The number of the first epoch in this training job. This is only used if a starting checkpoint is provided',
+    )
+
+    parser.add_argument(
+        '--output-dir',
+        type=Path,
+        help='Directory to output the trained model',
+        default=Path.cwd(),
+    )
+
+    parser.add_argument(
+        '--input-dir',
+        type=Path,
+        help='Directory to input the training data',
+        default=None,
+    )
+
+    parser.add_argument(
+        '--resolution',
+        type=str,
+        help='Resolution of the training data',
+        default="1.0",
+    )
+
+    parser.add_argument(
+        '--num-workers',
+        type=int,
+        help='Number of workers for data loading',
+        default=4,
+    )
+
     args = parser.parse_args()
+
+    if args.starting_checkpoint is None:
+        start_epoch_num = 0
+        optimizer_checkpoint = None
+        if args.optimizer_checkpoint is not None:
+            print("Warning: --optimizer-checkpoint ignored as no --starting-checkpoint was provided")
+    else:
+        start_epoch_num = args.start_epoch_num
+        optimizer_checkpoint = args.optimizer_checkpoint
 
     return TrainConfig(
         config_path=args.config_path,
         learning_rate=args.learning_rate,
         batch_size=args.batch_size,
         num_epochs=args.num_epochs,
+        starting_checkpoint=args.starting_checkpoint,
+        optimizer_checkpoint=optimizer_checkpoint,
+        start_epoch_num=start_epoch_num,
+        output_dir=args.output_dir,
+        input_dir=args.input_dir,
+        run_name=args.run_name,
+        resolution=args.resolution,
     )
 
 
@@ -161,20 +244,27 @@ def get_classification_metrics(
     )
 
 
-def prepare_data(config: Dict) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, List[str], str]:
+def prepare_data(cmd_config: TrainConfig, tutorial_config: Dict) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, List[str], str]:
     """Load prepared CSV data and return train/val/test splits plus feature metadata."""
-    current_platform = config["platform"]
-    root_data_dir = get_platform_dir(current_platform, config)
-    ml_ready_dir = root_data_dir / "ml_ready"
+    current_platform = tutorial_config["platform"]
+    if cmd_config.input_dir is None:
+        root_data_dir = get_platform_dir(current_platform, tutorial_config)
+        ml_ready_dir = root_data_dir / "ml_ready"
+    else:
+        root_data_dir = cmd_config.input_dir
+        ml_ready_dir = root_data_dir
 
-    resolutions_dict = {float(k): v for k, v in config["resolutions_names"].items()}
-    current_res = 1.0
-    ml_ready_fname_template = config["csv_out_template"]
+
+    resolutions_dict = {float(k): v for k, v in tutorial_config["resolutions_names"].items()}
+    current_res = float(cmd_config.resolution)
+    ml_ready_fname_template = tutorial_config["csv_out_template"]
     mlready_data_path = ml_ready_dir / ml_ready_fname_template.format(
         resolution=resolutions_dict[current_res]
     )
 
-    if not mlready_data_path.is_file():
+    if mlready_data_path.is_file():
+        print(f"Loading ML-ready CSV: {mlready_data_path}")
+    else:
         raise FileNotFoundError(f"ML-ready CSV not found: {mlready_data_path}")
 
     zones_df = pd.read_csv(mlready_data_path)
@@ -188,11 +278,11 @@ def prepare_data(config: Dict) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame
         ],
     }
     predictors = predictors_dict["precip_mean"] + predictors_dict["temp_mean"]
-    target_var = "climate_group"
+    target_var = tutorial_config["target_variable"]
 
-    random_seed = config["random_seed"]
-    test_frac = 0.1
-    val_frac = 0.1
+    random_seed = tutorial_config["random_seed"]
+    test_frac = tutorial_config["test_fraction"]
+    val_frac = tutorial_config["val_fraction"]
     val_frac_sub = val_frac / (1.0 - test_frac)
 
     test_df = zones_df.groupby(["period_start", "scenario"]).sample(
@@ -217,7 +307,7 @@ def train_model(cfg: TrainConfig) -> None:
     device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
     print(f"Using device: {device}")
 
-    train_df, val_df, test_df, predictors, target_var = prepare_data(tutorial_config)
+    train_df, val_df, test_df, predictors, target_var = prepare_data(cfg, tutorial_config)
 
     scaler = sklearn.preprocessing.StandardScaler()
     scaler.fit(train_df[predictors])
@@ -235,22 +325,45 @@ def train_model(cfg: TrainConfig) -> None:
         cz_train_ds,
         batch_size=cfg.batch_size,
         shuffle=True,
-        num_workers=1,
+        num_workers=cfg.num_workers,
     )
     val_loader = torch.utils.data.DataLoader(
         cz_val_ds,
         batch_size=cfg.batch_size,
         shuffle=False,
-        num_workers=1,
+        num_workers=cfg.num_workers,
     )
+    start_epoch = cfg.start_epoch_num
+    max_epoch = start_epoch + cfg.num_epochs
 
-    model = ClimateZoneClassifier(
-        input_dim=len(predictors),
-        num_classes=len(label_encoder.classes_),
-    ).to(device)
+    # check if we are starting ffom random weights or loading a checkpoint to continue training (for exmaple in a cylc workflow)
+    if cfg.starting_checkpoint is None:
+        print("Starting training from scratch...")
+        model = ClimateZoneClassifier(
+            input_dim=len(predictors),
+            num_classes=len(label_encoder.classes_),
+        ).to(device)
+    else:
+        print(f'Loading model from checkpoint {cfg.starting_checkpoint} to run training from epoch {cfg.start_epoch_num}')
+        model = torch.load(cfg.starting_checkpoint, weights_only=False, map_location=device).to(device)
 
     loss_fn = torch.nn.CrossEntropyLoss()
     optimizer = torch.optim.Adam(model.parameters(), lr=cfg.learning_rate)
+    if cfg.optimizer_checkpoint is None:
+        print("Initialising new Adam optimizer")
+    else:
+        print(f"Restoring optimizer state from {cfg.optimizer_checkpoint}")
+        training_state = torch.load(cfg.optimizer_checkpoint, map_location=device)
+        optimizer.load_state_dict(training_state["optimizer_state_dict"])
+        # Honour the learning rate requested for this job rather than the saved one.
+        for param_group in optimizer.param_groups:
+            param_group["lr"] = cfg.learning_rate
+        saved_epoch = training_state.get("epoch")
+        if saved_epoch is not None and saved_epoch + 1 != start_epoch:
+            print(
+                f"Warning: optimizer checkpoint was saved after epoch {saved_epoch}, "
+                f"but training is resuming at epoch {start_epoch}"
+            )
 
     mlflow_port = os.environ.get("MLFLOW_PORT", "4455")
     mlflow_server_uri = f"http://localhost:{mlflow_port}"
@@ -275,13 +388,20 @@ def train_model(cfg: TrainConfig) -> None:
         "input_scale": [float(v) for v in scaler.scale_],
         "target_classes": [str(c) for c in label_encoder.classes_],
     }
+    run_kwargs = {"experiment_id": exp.experiment_id}
+    if cfg.run_name is not None:
+        run_kwargs["run_name"] = cfg.run_name
 
-    with mlflow.start_run(experiment_id=exp.experiment_id) as current_run:
+    with mlflow.start_run(**run_kwargs) as current_run:
         print(f"MLflow run id: {current_run.info.run_id}")
         mlflow.log_params(training_params)
-        mlflow.log_dict(scaler_stats, "stats.json")
+        if start_epoch == 0:
+            mlflow.log_dict(scaler_stats, "stats.json")
+            with open(cfg.output_dir / "stats.json", "w", encoding="utf-8") as fp:
+                json.dump(scaler_stats, fp, indent=4)
 
-        for epoch in range(cfg.num_epochs):
+
+        for epoch in range(start_epoch, max_epoch):
             model.train()
             epoch_loss_train = 0.0
             for batch_x, batch_y in train_loader:
@@ -310,9 +430,22 @@ def train_model(cfg: TrainConfig) -> None:
                 step=epoch,
             )
             print(
-                f"Epoch {epoch + 1}/{cfg.num_epochs} - "
+                f"Epoch {epoch + 1}/{max_epoch} - "
                 f"train_loss={epoch_loss_train:.4f}, val_loss={epoch_loss_val:.4f}"
             )
+            model_path = cfg.output_dir / f'cz_checkpoint_{epoch}.pth'
+            torch.save(model, model_path)
+            mlflow.log_artifact(str(model_path))
+            optimizer_path = cfg.output_dir / f'cz_optimizer_{epoch}.pth'
+            torch.save(
+                {
+                    "epoch": epoch,
+                    "model_state_dict": model.state_dict(),
+                    "optimizer_state_dict": optimizer.state_dict(),
+                },
+                optimizer_path,
+            )
+            mlflow.log_artifact(str(optimizer_path))
 
         class_labels = [str(c) for c in label_encoder.classes_]
         train_metrics = get_classification_metrics(
@@ -325,12 +458,12 @@ def train_model(cfg: TrainConfig) -> None:
             model, cz_test_ds, "test", class_labels, device
         )
 
-        metrics_df = train_metrics.merge(val_metrics, on="climate_group").merge(
-            test_metrics, on="climate_group"
+        metrics_df = train_metrics.merge(val_metrics, on=target_var).merge(
+            test_metrics, on=target_var
         )
         mlflow.log_table(metrics_df, "metrics.json")
 
-        model_path = Path("cz_model.pth")
+        model_path = cfg.output_dir / f'cz_model.pth'
         torch.save(model, model_path)
         mlflow.log_artifact(str(model_path))
 
@@ -338,8 +471,10 @@ def train_model(cfg: TrainConfig) -> None:
 def main() -> None:
     """Parse args and run training."""
     cfg = parse_args()
+    start_dt = datetime.datetime.now()
     train_model(cfg)
-
+    end_dt = datetime.datetime.now()
+    print(f"Training took {end_dt - start_dt}")
 
 if __name__ == "__main__":
     main()
