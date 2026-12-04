@@ -91,7 +91,7 @@ class WeatherbenchDataset(torch.utils.data.Dataset):
         )
         return select_tensor
 
-def create_data_loaders(wb_arco_path, var_subset, pl_subset, batch_size, train_interval, val_interval):
+def create_data_loaders(wb_arco_path, var_subset, pl_subset, batch_size, train_interval, val_interval, dev=False):
     """
     """
     wb_train_ds = WeatherbenchDataset(wb_arco_path, 
@@ -110,13 +110,23 @@ def create_data_loaders(wb_arco_path, var_subset, pl_subset, batch_size, train_i
     print(f'num channels: {wb_train_ds.num_channels}')
     print(f'length train: {len(wb_train_ds)}; length validation: {len(wb_val_ds)}')
 
-    wb_train_loader = torch.utils.data.DataLoader(wb_train_ds,
+    # dev mode: train on only the first 100 samples for a short epoch
+    if dev:
+        train_loader_ds = torch.utils.data.Subset(wb_train_ds,
+                                                  range(min(100, len(wb_train_ds))))
+        val_loader_ds = torch.utils.data.Subset(wb_val_ds, range(min(10, len(wb_val_ds))))
+        print(f'dev mode: training on {len(train_loader_ds)} samples')
+    else:
+        train_loader_ds = wb_train_ds
+        val_loader_ds = wb_val_ds
+
+    wb_train_loader = torch.utils.data.DataLoader(train_loader_ds,
                                                batch_size=batch_size,
                                                shuffle=True,
                                                num_workers=0,
                                               )
     
-    wb_val_loader = torch.utils.data.DataLoader(wb_val_ds,
+    wb_val_loader = torch.utils.data.DataLoader(val_loader_ds,
                                              batch_size=batch_size,
                                              shuffle=False,
                                              num_workers=0,
@@ -268,6 +278,9 @@ def run_train_loop(ae_model,  train_loader, val_loader, num_epochs, batch_size, 
                                                                       save_top_k=3,
                                                                       monitor=monitor_target,
                                                                       )
+    # need to set this so that on SLURM we don't get errors from the interaction between lightning and the MIG partitioning
+    os.environ.setdefault("NCCL_MULTI_RANK_GPU_ENABLE", "1")
+    
     trainer = lightning.Trainer(
         max_epochs=num_epochs,
         callbacks=[checkpoint_callback],
@@ -280,12 +293,12 @@ def run_train_loop(ae_model,  train_loader, val_loader, num_epochs, batch_size, 
 
     return ae_model
 
-def plot_sample_prediction(select_ds, ae_model, device, out_dir):
+def plot_sample_prediction(select_ds, ae_model, out_dir):
     """
     Create a new DataArray to contain the model predictions, which can then subsequnetly use the xarray plotting interface
     """
     pred_da = xarray.DataArray(select_ds._ds_norm['temperature'][2].sel(level=850))
-    pred_arr = ae_model.forward(select_ds[2].to(device).unsqueeze(0)).to('cpu').detach().numpy() 
+    pred_arr = ae_model.forward(select_ds[2].unsqueeze(0)).detach().numpy()
     pred_da.values = pred_arr[0,0,:,:]
     
     # plot results compared to truth
@@ -297,10 +310,10 @@ def plot_sample_prediction(select_ds, ae_model, device, out_dir):
     fig1.savefig(out_dir / 'sample_temp_850.png')
 
 
-def do_evaluation(ae_model, ds1, device):
+def do_evaluation(ae_model, ds1):
 
     metrics = scores.continuous.rmse(
-        ae_model.forward(ds1.to(device)).to('cpu').detach().numpy(), 
+        ae_model.forward(ds1).detach().numpy(),
         ds1.numpy()
     )
     return metrics
@@ -317,6 +330,7 @@ def get_cmd_args():
     parser.add_argument('--learning-rate', dest='learning_rate', type=float, default=1e-4)
     parser.add_argument('--model-out-dir', dest='model_out_dir' , type=pathlib.Path, default=pathlib.Path('.'))
     parser.add_argument('--data-dir',dest='data_dir',type=pathlib.Path, default=None)
+    parser.add_argument('--dev', dest='dev', action='store_true', help='train on a subset of 100 samples for faster debugging')
     parser.add_argument('--mlflow-url',dest='mlflow_url',type=str,default='')
     parser.add_argument('--mlflow-port',dest='mlflow_port', type=int,default=4455)
 
@@ -366,13 +380,11 @@ def main():
                                                                                    cmd_args.batch_size,
                                                                                    train_interval,
                                                                                    val_interval,
+                                                                                   dev=cmd_args.dev,
                                                                                   )
     print(f'using data at {wb_arco_path}')
 
     
-    # Autodetect GPU and use if possible
-    device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
-
 
     exp_dir = cmd_args.model_out_dir / exp_name 
     cdt = datetime.datetime.now()
