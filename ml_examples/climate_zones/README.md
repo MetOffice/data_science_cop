@@ -17,6 +17,38 @@ Additional notebooks - demonstrating things not part of the main learning pathwa
 
 # Running this tutorial
 
+## Lightning training launcher arguments
+
+```bash
+sbatch run_climate_zones_train_lightning.sh \
+  /path/to/repo /path/to/experiment /path/to/ml_ready \
+  /path/to/checkpoints dscop_pytorch_gpu --num-epochs 20
+```
+
+The five positional arguments are exported as `REPO_ROOT`, `EXP_DIR`,
+`TRAINING_DATADIR`, `MODEL_OUTPUT_DIR` and `CONDA_ENV`. They can instead be
+exported before running the launcher without arguments. Override `CONFIG_PATH`
+to select a config other than
+`$REPO_ROOT/ml_examples/climate_zones/config.json`. Extra Python options follow
+the five positional arguments. MLflow logs and artifacts are stored under
+`EXP_DIR`; checkpoints are written to `MODEL_OUTPUT_DIR`.
+
+The Python script accepts `--exp-dir`, `--training-data-dir` (also
+`--training-datadir`), `--model-output-dir`, `--resolution`, `--learning-rate`,
+`--batch-size` and `--num-epochs`. Omitted options use the corresponding
+snake_case keys in `config.json`. A null `training_data_dir` selects the
+platform's `climate_zones/ml_ready` directory; a null `model_output_dir` selects
+`<exp_dir>/models`. Relative paths are resolved from the working directory.
+
+To continue from an epoch-end Lightning checkpoint, append
+`--start-epoch-num 10 --starting-checkpoint /path/to/epoch=9-step=100.ckpt`.
+Epoch numbers are zero-based: the checkpoint must be from the epoch immediately
+before the requested starting epoch. `--num-epochs 5` then runs epochs 10–14,
+restoring optimizer state and training counters as well as model weights.
+`--start-epoch-num 0` always starts from random weights and ignores the
+checkpoint argument. These options also default to the `start_epoch_num` and
+`starting_checkpoint` config keys. Only use trusted checkpoint files.
+
 This tutorial has been tested on the scitools ml community environment, which can be accessed as follows:
 - Met Office:
   - From the command line - Load the module from the commend line `module load scitools/community/ml`.
@@ -49,5 +81,3 @@ Edit environment variables at the top of `run_climate_zones_torch.slurm`, then s
 ```bash
 sbatch run_climate_zones_torch.slurm
 ```
-
-
