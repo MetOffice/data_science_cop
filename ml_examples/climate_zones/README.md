@@ -106,6 +106,6 @@ The configuration is done the `flow.opt` file, which is supplied as an argument 
 
 ```bash
 cd workflow
-cylc vip --workflow-name my_training_demo --set-file flow.opt   
+cylc vip --workflow-name my_training_demo --set-file $PWD/flow.opt   
 ``` 
 
