@@ -12,7 +12,8 @@
 # The model and stats.json are written to the MLflow artifacts of the training run,
 # e.g. ${LOG_DIR}/artifacts/<experiment_id>/<run_id>/artifacts/
 #
-# Usage: sbatch run_climate_zones_evaluation_torch.sh REPO_ROOT EXP_DIR TRAINING_DATADIR MODEL_OUTPUT_DIR CONDA_ENV [Python options...]
+# Usage: sbatch run_climate_zones_evaluation_torch.sh REPO_ROOT TRAINING_DATADIR MODEL_OUTPUT_DIR EVALUATION_DIR RESOLUTION CONDA_ENV [EPOCH_NUM]
+# If EPOCH_NUM is given, outputs go to EVALUATION_DIR/epoch<EPOCH_NUM> with an epoch_<EPOCH_NUM> suffix.
 # TRAINING_DATADIR contains ML-ready CSVs; MODEL_OUTPUT_DIR contains model artifacts.
 # The five values can alternatively be supplied as exported environment variables.
 # Python options after these arguments override config.json defaults, for example:
@@ -21,7 +22,7 @@
 set -euo pipefail
 
 if [[ ${1:-} == --help ]]; then
-  echo "Usage: $0 REPO_ROOT EXP_DIR TRAINING_DATADIR MODEL_OUTPUT_DIR CONDA_ENV [Python options...]"
+  echo "Usage: $0 REPO_ROOT EXP_DIR TRAINING_DATADIR MODEL_OUTPUT_DIR CONDA_ENV [EPOCH_NUM]"
   exit 0
 fi
 
@@ -31,6 +32,7 @@ export MODEL_OUTPUT_DIR=$3
 export EVALUATION_DIR=$4
 export RESOLUTION=$5
 export CONDA_ENV=$6
+EPOCH_NUM=${7:-}
 
 export SCRIPT_DIR="${REPO_ROOT}/ml_examples/climate_zones"
 export CONFIG_PATH="${CONFIG_PATH:-${SCRIPT_DIR}/config.json}"
@@ -43,4 +45,5 @@ python "${SCRIPT_DIR}/climatezones_evaluation_torch.py" \
   --training-data-dir "${TRAINING_DATADIR}" \
   --model-output-dir "${MODEL_OUTPUT_DIR}" \
   --evaluation-dir "${EVALUATION_DIR}" \
-  --resolution "${RESOLUTION}"
+  --resolution "${RESOLUTION}" \
+  ${EPOCH_NUM:+--epoch-num "${EPOCH_NUM}"}

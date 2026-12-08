@@ -55,14 +55,17 @@ class ClimateZonesDataset(torch.utils.data.Dataset):
         x_scaled = scaler.transform(self._df_ml[predictor_features])
         y_encoded = label_encoder.transform(self._df_ml[target_feature])
 
-        self.x = torch.tensor(x_scaled, dtype=torch.float32)
-        self.y = torch.tensor(y_encoded, dtype=torch.long)
+        self.x = x_scaled
+        self.y = y_encoded
 
     def __len__(self) -> int:
         return len(self.x)
 
     def __getitem__(self, idx: int) -> Tuple[torch.Tensor, torch.Tensor]:
-        return self.x[idx], self.y[idx]
+        return (
+            torch.tensor(self.x[idx], dtype=torch.float32),
+            torch.tensor(self.y[idx], dtype=torch.long),
+        )
 
 
 class ClimateZoneClassifier(torch.nn.Module):
@@ -194,6 +197,7 @@ def parse_args() -> TrainConfig:
         input_dir=args.input_dir,
         run_name=args.run_name,
         resolution=args.resolution,
+        num_workers=args.num_workers,
     )
 
 
@@ -216,7 +220,7 @@ def get_classification_metrics(
     """Calculate per-class precision and recall for a dataset split."""
     model.eval()
     with torch.no_grad():
-        logits = model(dataset.x.to(device)).cpu().numpy()
+        logits = model(torch.tensor(dataset.x, dtype=torch.float32).to(device)).cpu().numpy()
     y_pred = np.argmax(logits, axis=1)
     y_true = dataset.y.numpy()
 

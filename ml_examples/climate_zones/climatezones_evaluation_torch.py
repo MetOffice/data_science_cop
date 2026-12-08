@@ -78,6 +78,7 @@ class EvaluationConfig:
     evaluation_dir: Path
     exp_dir: Path
     model_output_dir: Path
+    epoch_num: Optional[int] = None
 
 
 def parse_args(argv: Optional[List[str]] = None) -> EvaluationConfig:
@@ -134,6 +135,11 @@ def parse_args(argv: Optional[List[str]] = None) -> EvaluationConfig:
         "--model-output-dir", type=Path,
         help="Directory containing the trained model and stats.json (default: config)",
     )
+    parser.add_argument(
+        "--epoch-num", type=int, default=None,
+        help="Epoch being evaluated. Outputs are written to an 'epoch<N>' subdirectory "
+        "of the evaluation directory and get an 'epoch_<N>' filename suffix",
+    )
     args = parser.parse_args(argv)
     config = load_json(args.config_path)
     exp_dir = args.exp_dir or Path(config.get("exp_dir", "experiments/climate_zones"))
@@ -147,6 +153,12 @@ def parse_args(argv: Optional[List[str]] = None) -> EvaluationConfig:
             else get_platform_dir(config["platform"], config) / "ml_ready"
         )
 
+    evaluation_dir = args.evaluation_dir or Path(
+        config.get("evaluation_dir") or exp_dir / "evaluation"
+    )
+    if args.epoch_num is not None:
+        evaluation_dir = evaluation_dir / f"epoch{args.epoch_num}"
+
     return EvaluationConfig(
         config_path=args.config_path,
         stats_path=args.stats_path or Path(
@@ -157,11 +169,10 @@ def parse_args(argv: Optional[List[str]] = None) -> EvaluationConfig:
         ),
         resolution=args.resolution if args.resolution is not None else config.get("resolution", 1.0),
         training_data_dir=training_data_dir,
-        evaluation_dir=args.evaluation_dir or Path(
-            config.get("evaluation_dir") or exp_dir / "evaluation"
-        ),
+        evaluation_dir=evaluation_dir,
         exp_dir=exp_dir,
         model_output_dir=model_output_dir,
+        epoch_num=args.epoch_num,
     )
 
 
@@ -524,14 +535,15 @@ def evaluate(cfg: EvaluationConfig) -> pandas.DataFrame:
     }
 
     cfg.evaluation_dir.mkdir(parents=True, exist_ok=True)
+    suffix = f"_epoch_{cfg.epoch_num}" if cfg.epoch_num is not None else ""
 
     metrics_df = calculate_metrics(y_true_pred, class_labels, tutorial_config["target_variable"])
-    metrics_path = cfg.evaluation_dir / f"climate_zones_{tutorial_config['target_variable']}_metrics.csv"
+    metrics_path = cfg.evaluation_dir / f"climate_zones_{tutorial_config['target_variable']}_metrics{suffix}.csv"
     metrics_df.to_csv(metrics_path, index=False)
     print(f"Metrics written to {metrics_path}\n{metrics_df}")
 
     fig = plot_metrics(metrics_df, list(SPLIT_NAMES), tutorial_config["target_variable"])
-    fig.savefig(cfg.evaluation_dir / f"climate_zones_{tutorial_config['target_variable']}_metrics.png")
+    fig.savefig(cfg.evaluation_dir / f"climate_zones_{tutorial_config['target_variable']}_metrics{suffix}.png")
     matplotlib.pyplot.close(fig)
 
     for split_name, (y_true, y_pred) in y_true_pred.items():
@@ -539,7 +551,7 @@ def evaluate(cfg: EvaluationConfig) -> pandas.DataFrame:
         fig = plot_confusion_matrix(
             conf_matrix, class_labels, f"climatezones_confusion matrix ({split_name})"
         )
-        fig.savefig(cfg.evaluation_dir / f"climate_zones_{tutorial_config['target_variable']}_{split_name}.png")
+        fig.savefig(cfg.evaluation_dir / f"climate_zones_{tutorial_config['target_variable']}_{split_name}{suffix}.png")
         matplotlib.pyplot.close(fig)
 
     return metrics_df
