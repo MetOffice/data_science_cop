@@ -222,7 +222,7 @@ def get_classification_metrics(
     with torch.no_grad():
         logits = model(torch.tensor(dataset.x, dtype=torch.float32).to(device)).cpu().numpy()
     y_pred = np.argmax(logits, axis=1)
-    y_true = dataset.y  
+    y_true = dataset.y
 
     precision = sklearn.metrics.precision_score(
         y_true,
@@ -395,6 +395,8 @@ def train_model(cfg: TrainConfig) -> None:
     run_kwargs = {"experiment_id": exp.experiment_id}
     if cfg.run_name is not None:
         run_kwargs["run_name"] = cfg.run_name
+    # make sure the output dir exists.
+    cfg.output_dir.mkdir(parents=True, exist_ok=True)
 
     with mlflow.start_run(**run_kwargs) as current_run:
         print(f"MLflow run id: {current_run.info.run_id}")
