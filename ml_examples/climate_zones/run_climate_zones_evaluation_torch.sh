@@ -32,7 +32,7 @@ export MODEL_OUTPUT_DIR=$3
 export EVALUATION_DIR=$4
 export RESOLUTION=$5
 export CONDA_ENV=$6
-EPOCH_NUM=${7:-}
+export EPOCH_NUM=${7}
 
 export SCRIPT_DIR="${REPO_ROOT}/ml_examples/climate_zones"
 export CONFIG_PATH="${CONFIG_PATH:-${SCRIPT_DIR}/config.json}"
@@ -46,4 +46,4 @@ python "${SCRIPT_DIR}/climatezones_evaluation_torch.py" \
   --model-output-dir "${MODEL_OUTPUT_DIR}" \
   --evaluation-dir "${EVALUATION_DIR}" \
   --resolution "${RESOLUTION}" \
-  ${EPOCH_NUM:+--epoch-num "${EPOCH_NUM}"}
+  --epoch-num "${EPOCH_NUM}"

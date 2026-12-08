@@ -561,6 +561,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     """Parse arguments and run the evaluation."""
     cfg = parse_args(argv)
 
+    print(f"Evaluating model {cfg.model_path} on resolution {cfg.resolution}° at epoch {cfg.epoch_num if cfg.epoch_num is not None else 'final'}")
     start_dt = datetime.datetime.now()
     metrics_df = evaluate(cfg)
 

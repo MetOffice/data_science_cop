@@ -222,7 +222,7 @@ def get_classification_metrics(
     with torch.no_grad():
         logits = model(torch.tensor(dataset.x, dtype=torch.float32).to(device)).cpu().numpy()
     y_pred = np.argmax(logits, axis=1)
-    y_true = dataset.y.numpy()
+    y_true = dataset.y  
 
     precision = sklearn.metrics.precision_score(
         y_true,
