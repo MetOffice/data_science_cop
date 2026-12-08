@@ -54,7 +54,11 @@ This tutorial has been tested on the scitools ml community environment, which ca
   - In Jupyterhub - select the `ml-0.1.0 Python` kernel for the each of the notebooks.
 - Other platforms: Create a conda environment based on the [scitools ml yaml file](https://github.com/MetOffice/ssstack/blob/main/environments/ml-0.1.0.yml)
 
-An alternative smaller environment is available in this repo at `envirinments
+An alternative smaller environment is available in this repo at `environments/requirements_pytorch.yml`.
+
+To run training on a GPU, you will need to tell conda to use the GPU version of pytorch. The `environments/build_spice_gpu.sh` script shows how to build an environment on a CPU node that will be able to use the GPU.
+
+
 # Climate Zones CLI
 
 In addition to the notebooks that make up the tutorial, there are also python script versions, to demonstrate how the training can be run as a script. There is also a batch wrapper script to demonstrate how it can be submitted to a  compute cluster through the slurm batch scheduler, or run as part of a cylc workflow. 
@@ -104,5 +108,4 @@ The configuration is done the `flow.opt` file, which is supplied as an argument 
 cd workflow
 cylc vip --workflow-name my_training_demo --set-file flow.opt   
 ``` 
-
 
