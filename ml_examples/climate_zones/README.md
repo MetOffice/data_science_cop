@@ -46,6 +46,16 @@ use `<exp_dir>/models` and `<exp_dir>/evaluation`. The model directory should
 contain `cz_model.pth` (or `model_fname` from config) and `stats.json`.
 Relative paths are resolved from the working directory.
 
+To execute a workflow through the slrum submission scripts, you should execute the script in the following order:
+1. `submit_climate_zones_data_prep.sh` - to prepare the training data
+2. `submit_climate_zones_train_torch.sh` - to run the training script
+3. `submit_climate_zones_evaluation.sh` - to run the evaluation script
+
+By default the data preparation and evaluation scripts will use CPU nodes on SPICE, and the training script will submit to the GPU nodes.
+
+
+```bash
+
 ### Environments 
 
 This tutorial has been tested on the scitools ml community environment, which can be accessed as follows:
