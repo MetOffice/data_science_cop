@@ -171,7 +171,7 @@ def parse_args() -> TrainConfig:
         '--num-workers',
         type=int,
         help='Number of workers for data loading',
-        default=4,
+        default=0,
     )
 
     args = parser.parse_args()

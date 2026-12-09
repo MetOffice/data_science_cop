@@ -12,4 +12,4 @@ RESOLUTION="1.0"
 MLFLOW_RUN_NAME="cztest_$(date +%M%m%d%H%M)"
 SPICE_GPU_PARTITION="gpum-1g.12gb" # Please see spice docs on the available GPU partitions and the precise resource allocations"
 SPICE_NUM_GPUS="4"
-USE_GPU=True
+USE_GPU=False

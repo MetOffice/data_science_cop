@@ -33,7 +33,7 @@
             --partition = {{SPICE_GPU_PARTITION}}
             --gres = gpu:{{SPICE_NUM_GPUS}}
             --mem = 0
-{% if SPICE_GPU_PARTITION == "gpum" %}
+{% if "gpum" in SPICE_GPU_PARTITION %}
             --ntasks = 1 # this ensures that we don't get weird behaviour from pytorch
 {% elif SPICE_GPU_PARTITION == "gpu" %}
             --ntasks = 40
@@ -66,11 +66,12 @@
 # making execution time dependant on resolution and compute node type
 {% if USE_GPU %}
         inherit = SPICE_GPU
-{% set training_minutes = 5 %}
+    {% set training_minutes = 5 %}
 {% else %}
         inherit = SPICE_CPU
-{% set training_minutes = 20 %}
+    {% set training_minutes = 20 %}
 {% endif %}
+
 {% if RESOLUTION | float == 0.5 %}
         execution time limit = PT{{ training_minutes * 4 }}M
 {% elif RESOLUTION | float == 0.1 %}
