@@ -212,17 +212,22 @@ def get_platform_dir(select_platform: str, config: Dict) -> Path:
 
 def get_classification_metrics(
     model: torch.nn.Module,
-    dataset: ClimateZonesDataset,
+    dataset: torch.utils.data.DataLoader,
     set_label: str,
     class_labels: List[str],
     device: torch.device,
 ) -> pd.DataFrame:
     """Calculate per-class precision and recall for a dataset split."""
     model.eval()
+    predictions = []
+    targets = []
     with torch.no_grad():
-        logits = model(torch.tensor(dataset.x, dtype=torch.float32).to(device)).cpu().numpy()
-    y_pred = np.argmax(logits, axis=1)
-    y_true = dataset.y
+        for batch_x, batch_y in dataset:
+            logits = model(batch_x.to(device))
+            predictions.append(torch.argmax(logits, dim=1).cpu().numpy())
+            targets.append(batch_y.cpu().numpy())
+    y_pred = np.concatenate(predictions)
+    y_true = np.concatenate(targets)
 
     precision = sklearn.metrics.precision_score(
         y_true,
@@ -333,6 +338,13 @@ def train_model(cfg: TrainConfig) -> None:
     )
     val_loader = torch.utils.data.DataLoader(
         cz_val_ds,
+        batch_size=cfg.batch_size,
+        shuffle=False,
+        num_workers=cfg.num_workers,
+    )
+
+    test_loader = torch.utils.data.DataLoader(
+        cz_test_ds,
         batch_size=cfg.batch_size,
         shuffle=False,
         num_workers=cfg.num_workers,
@@ -455,13 +467,13 @@ def train_model(cfg: TrainConfig) -> None:
 
         class_labels = [str(c) for c in label_encoder.classes_]
         train_metrics = get_classification_metrics(
-            model, cz_train_ds, "train", class_labels, device
+            model, train_loader, "train", class_labels, device
         )
         val_metrics = get_classification_metrics(
-            model, cz_val_ds, "val", class_labels, device
+            model, val_loader, "val", class_labels, device
         )
         test_metrics = get_classification_metrics(
-            model, cz_test_ds, "test", class_labels, device
+            model, test_loader, "test", class_labels, device
         )
 
         metrics_df = train_metrics.merge(val_metrics, on=target_var).merge(

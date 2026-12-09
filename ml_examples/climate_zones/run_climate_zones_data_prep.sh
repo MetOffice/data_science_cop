@@ -2,7 +2,7 @@
 #SBATCH --job-name=cz_data_prep
 #SBATCH --output=cz_data_prep.out
 #SBATCH --error=cz_data_prep.err
-#SBATCH --time=02:00:00
+#SBATCH --time=00:45:00
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=4
 #SBATCH --mem=64G
@@ -16,9 +16,10 @@ set -euo pipefail
 
 # -------- User-configurable arguments (passed to Python CLI) --------
 export REPO_ROOT=$1
-export OUTPUT_DIR=$2
-export RESOLUTION=$3
-export CONDA_ENV_NAME=$4
+export LOG_DIR=$2
+export OUTPUT_DIR=$3
+export RESOLUTION=$4
+export CONDA_ENV_NAME=$5
 export SCRIPT_DIR=${REPO_ROOT}/ml_examples/climate_zones
 export CONFIG_PATH=${SCRIPT_DIR}/config.json
 
