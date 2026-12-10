@@ -2,12 +2,13 @@ set -e
 
 
 export REPO_ROOT=$1
-export TRAINING_DATADIR=$2
-export MODEL_OUTPUT_DIR=$3
-export EVALUATION_DIR=$4
-export RESOLUTION=$5
-export CONDA_ENV_NAME=$6
-export EPOCH_NUM=${7:-}
+export LOG_DIR=$2
+export TRAINING_DATADIR=$3
+export MODEL_OUTPUT_DIR=$4
+export EVALUATION_DIR=$5
+export RESOLUTION=$6
+export CONDA_ENV_NAME=$7
+export EPOCH_NUM=${8:-}
 
 echo $REPO_ROOT
 cd ${REPO_ROOT}/ml_examples/climate_zones/

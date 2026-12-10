@@ -22,7 +22,7 @@
 set -euo pipefail
 
 if [[ ${1:-} == --help ]]; then
-  echo "Usage: $0 REPO_ROOT EXP_DIR TRAINING_DATADIR MODEL_OUTPUT_DIR CONDA_ENV [EPOCH_NUM]"
+  echo "Usage: $0 REPO_ROOT EXP_DIR TRAINING_DATADIR MODEL_OUTPUT_DIR EVALUATION_DIR RESOLUTION CONDA_ENV [EPOCH_NUM]"
   exit 0
 fi
 
@@ -32,10 +32,16 @@ export MODEL_OUTPUT_DIR=$3
 export EVALUATION_DIR=$4
 export RESOLUTION=$5
 export CONDA_ENV=$6
-export EPOCH_NUM=${7}
+export EPOCH_NUM=${7:-}
 
 export SCRIPT_DIR="${REPO_ROOT}/ml_examples/climate_zones"
 export CONFIG_PATH="${CONFIG_PATH:-${SCRIPT_DIR}/config.json}"
+
+if [[ -n "EPOCH_NUM" ]]; then
+    export EPOCH_ARG="--epoch-num ${EPOCH_NUM}"
+else
+    export EPOCH_ARG=""
+fi
 
 echo running evaluation with environment ${CONDA_ENV}
 conda activate ${CONDA_ENV}
@@ -46,4 +52,4 @@ python "${SCRIPT_DIR}/climatezones_evaluation_torch.py" \
   --model-output-dir "${MODEL_OUTPUT_DIR}" \
   --evaluation-dir "${EVALUATION_DIR}" \
   --resolution "${RESOLUTION}" \
-  --epoch-num "${EPOCH_NUM}"
+  ${EPOCH_ARG}
