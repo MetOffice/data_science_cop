@@ -56,6 +56,7 @@ import sklearn.preprocessing  # noqa: E402
 import torch  # noqa: E402
 
 from climatezones_training_torch import ClimateZoneClassifier  # noqa: E402
+from climatezones_training_torch import MODEL_CHECKPOINT_FNAME, MODEL_FINAL_FNAME, STATS_FNAME  # noqa: E402
 
 SPLIT_NAMES = ("train", "val", "test")
 TARGET_OPTIONS = ("climate_group", "climate_subgroup")
@@ -77,7 +78,6 @@ class EvaluationConfig:
     training_data_dir: Path
     evaluation_dir: Path
     exp_dir: Path
-    model_output_dir: Path
     epoch_num: Optional[int] = None
 
 
@@ -115,7 +115,7 @@ def parse_args(argv: Optional[List[str]] = None) -> EvaluationConfig:
     parser.add_argument(
         "--resolution",
         type=float,
-        default=None,
+        default=1.0,
         help="Resolution of the ML-ready dataset in degrees (must be in config)",
     )
     parser.add_argument(
@@ -141,39 +141,47 @@ def parse_args(argv: Optional[List[str]] = None) -> EvaluationConfig:
         "of the evaluation directory and get an 'epoch_<N>' filename suffix",
     )
     args = parser.parse_args(argv)
-    config = load_json(args.config_path)
-    exp_dir = args.exp_dir or Path(config.get("exp_dir", "experiments/climate_zones"))
-    model_output_dir = args.model_output_dir or Path(
-        config.get("model_output_dir") or exp_dir / "models"
-    )
+    tutorial_config = load_json(args.config_path)
+
+    exp_dir = args.exp_dir
     training_data_dir = args.training_data_dir
+
     if training_data_dir is None:
-        training_data_dir = (
-            Path(config["training_data_dir"]) if config.get("training_data_dir")
-            else get_platform_dir(config["platform"], config) / "ml_ready"
-        )
+        training_data_dir = Path(tutorial_config["training_data_dir"])
+
+    model_output_dir = args.model_output_dir
+    if args.stats_path is None:
+        stats_path = model_output_dir / STATS_FNAME
+    else:
+        stats_path = args.stats_path
 
     evaluation_dir = args.evaluation_dir or Path(
-        config.get("evaluation_dir") or exp_dir / "evaluation"
+        tutorial_config.get("evaluation_dir") or exp_dir / "evaluation"
     )
     if args.epoch_num is not None:
         evaluation_dir = evaluation_dir / f"epoch{args.epoch_num}"
+    else:
+        evaluation_dir = evaluation_dir / "final"
 
-    return EvaluationConfig(
+    if args.model_path is None:
+        if args.epoch_num is not None:
+            model_path = model_output_dir / MODEL_CHECKPOINT_FNAME.format(epoch=args.epoch_num)
+        else:
+            model_path = model_output_dir / MODEL_FINAL_FNAME
+    else:
+        model_path = args.model_path
+
+    cli_cfg = EvaluationConfig(
         config_path=args.config_path,
-        stats_path=args.stats_path or Path(
-            config.get("stats_path") or model_output_dir / "stats.json"
-        ),
-        model_path=args.model_path or Path(
-            config.get("model_path") or model_output_dir / config.get("model_fname", "cz_model.pth")
-        ),
-        resolution=args.resolution if args.resolution is not None else config.get("resolution", 1.0),
+        stats_path=stats_path,
+        model_path=model_path,
+        resolution=args.resolution,
         training_data_dir=training_data_dir,
         evaluation_dir=evaluation_dir,
         exp_dir=exp_dir,
-        model_output_dir=model_output_dir,
         epoch_num=args.epoch_num,
     )
+    return cli_cfg, tutorial_config
 
 
 def load_json(path: Path) -> Dict:
@@ -500,17 +508,16 @@ def _get_data_splits(args: EvaluationConfig, tutorial_config: Dict) -> Tuple[pan
     return train_df, val_df, test_df, stats_dict, predictors
 
 
-def evaluate(cfg: EvaluationConfig) -> pandas.DataFrame:
+def evaluate(cfg: EvaluationConfig, tutorial_config: Dict) -> pandas.DataFrame:
     """Run the end-to-end evaluation and write metrics and plots to the output dir.
 
     Args:
         cfg: Evaluation configuration.
+        tutorial_config: Tutorial configuration dictionary read fom config.json
 
     Returns:
         Dataframe of per-class metrics for each split.
     """
-    tutorial_config = load_json(cfg.config_path)
-
     train_df, val_df, test_df, stats_dict, predictors = _get_data_splits(cfg, tutorial_config)
 
     print(f"Train class counts:\n{train_df[tutorial_config['target_variable']].value_counts()}")
@@ -559,11 +566,14 @@ def evaluate(cfg: EvaluationConfig) -> pandas.DataFrame:
 
 def main(argv: Optional[List[str]] = None) -> None:
     """Parse arguments and run the evaluation."""
-    cfg = parse_args(argv)
-
-    print(f"Evaluating model {cfg.model_path} on resolution {cfg.resolution}° at epoch {cfg.epoch_num if cfg.epoch_num is not None else 'final'}")
+    cfg, tutorial_config = parse_args(argv)
+    if cfg.epoch_num is not None:
+        epoch_str = f'epoch num {cfg.epoch_num}'
+    else:
+        epoch_str = 'end of run'
+    print(f"Evaluating model {cfg.model_path} on resolution {cfg.resolution}° at {epoch_str}")
     start_dt = datetime.datetime.now()
-    metrics_df = evaluate(cfg)
+    metrics_df = evaluate(cfg, tutorial_config)
 
     # metrics_path = cfg.evaluation_dir / 'cz_metrics.csv'
     # metrics_df.to_csv(metrics_path, index=False)

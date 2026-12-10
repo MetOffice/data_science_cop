@@ -21,6 +21,10 @@ import sklearn.metrics
 import sklearn.preprocessing
 import torch
 
+MODEL_CHECKPOINT_FNAME = "cz_checkpoint_{epoch}.pth"
+OPTIMISIER_CHECKPOINT_FNAME = "cz_optimiser_{epoch}.pth"
+MODEL_FINAL_FNAME = "cz_model.pth"
+STATS_FNAME = "stats.json"
 
 @dataclass
 class TrainConfig:
@@ -414,8 +418,8 @@ def train_model(cfg: TrainConfig) -> None:
         print(f"MLflow run id: {current_run.info.run_id}")
         mlflow.log_params(training_params)
         if start_epoch == 0:
-            mlflow.log_dict(scaler_stats, "stats.json")
-            with open(cfg.output_dir / "stats.json", "w", encoding="utf-8") as fp:
+            mlflow.log_dict(scaler_stats, STATS_FNAME)
+            with open(cfg.output_dir / STATS_FNAME, "w", encoding="utf-8") as fp:
                 json.dump(scaler_stats, fp, indent=4)
 
 
@@ -451,10 +455,10 @@ def train_model(cfg: TrainConfig) -> None:
                 f"Epoch {epoch + 1}/{max_epoch} - "
                 f"train_loss={epoch_loss_train:.4f}, val_loss={epoch_loss_val:.4f}"
             )
-            model_path = cfg.output_dir / f'cz_checkpoint_{epoch}.pth'
+            model_path = cfg.output_dir / MODEL_CHECKPOINT_FNAME.format(epoch=epoch)
             torch.save(model, model_path)
             mlflow.log_artifact(str(model_path))
-            optimizer_path = cfg.output_dir / f'cz_optimizer_{epoch}.pth'
+            optimizer_path = cfg.output_dir / OPTIMISIER_CHECKPOINT_FNAME.format(epoch=epoch)
             torch.save(
                 {
                     "epoch": epoch,
@@ -481,7 +485,7 @@ def train_model(cfg: TrainConfig) -> None:
         )
         mlflow.log_table(metrics_df, "metrics.json")
 
-        model_path = cfg.output_dir / f'cz_model.pth'
+        model_path = cfg.output_dir / MODEL_FINAL_FNAME
         torch.save(model, model_path)
         mlflow.log_artifact(str(model_path))
 

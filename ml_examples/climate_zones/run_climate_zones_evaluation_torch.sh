@@ -37,9 +37,11 @@ export EPOCH_NUM=${7:-}
 export SCRIPT_DIR="${REPO_ROOT}/ml_examples/climate_zones"
 export CONFIG_PATH="${CONFIG_PATH:-${SCRIPT_DIR}/config.json}"
 
-if [[ -n "EPOCH_NUM" ]]; then
+if [[ -n $EPOCH_NUM ]]; then
+    echo evaluating epoch ${EPOCH_NUM}
     export EPOCH_ARG="--epoch-num ${EPOCH_NUM}"
 else
+    echo final assessment
     export EPOCH_ARG=""
 fi
 
