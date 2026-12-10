@@ -106,7 +106,7 @@
 
     [[evaluate_model]]
         inherit = SPICE_CPU
-        script = """{{REPO_ROOT}}/{{SCRIPT_REL_DIR}}/run_climate_zones_evaluation_torch.sh {{REPO_ROOT}} {{TRAINING_DATA_DIR}} {{MODEL_OUTPUT_DIR}} {{EVALUATION_DIR}} {{RESOLUTION}} {{CONDA_ENV_NAME}} $CYLC_TASK_CYCLE_POINT"""
+        script = """{{REPO_ROOT}}/{{SCRIPT_REL_DIR}}/run_climate_zones_evaluation_torch.sh {{REPO_ROOT}} {{TRAINING_DATA_DIR}} {{MODEL_OUTPUT_DIR}} {{EVALUATION_DIR}} {{RESOLUTION}} {{CONDA_ENV_NAME}} ${EVAL_EPOCH}"""
         execution time limit = PT20M
         # need to specify the output file for each epoch explicitly
         [[[directives]]]
@@ -118,5 +118,9 @@
 {% else %}
             --mem = 8G
 {% endif %}
+
+
+        [[[environment]]]
+            EVAL_EPOCH = $((CYLC_TASK_CYCLE_POINT-1))
 
 
