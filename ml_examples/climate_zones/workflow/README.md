@@ -32,4 +32,5 @@ By default, all the data produced by the workflow is stored in directories manag
 
 ### Known Issues
 
-There are sometimes transient issues relating to running a small ML flow server in the training tasks. Occasionally the arrnagement of jobs on Nodes can result 
+- There are sometimes transient issues relating to running a small ML flow server in the training tasks. Usually this can be resolved by retriggering the specific task in the workflow.
+- If you request multiple CPU cores (e.g. `--ntasks 4` ) from a `gpum*` partition this can cause issues with multi-processing. It is recommended to use `--ntasks 1` for jobs on the `gpum*` to solve this problem. 
