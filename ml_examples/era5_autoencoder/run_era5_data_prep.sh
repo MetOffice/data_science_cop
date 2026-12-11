@@ -18,6 +18,3 @@ cd ${REPO_ROOT}
 cd ml_examples/era5_autoencoder/
 
 python era5_autoencoder_data_prep.py --start-year 1980 --end-year 2016 --data-out-dir  $DATA_OUTPUT_DIR --root-data-dir $DATA_INPUT_DIR
-
-
-

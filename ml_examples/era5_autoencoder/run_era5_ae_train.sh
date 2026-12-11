@@ -6,8 +6,6 @@
 
 set -e
 
-
-
 # Get command line arguments
 export REPO_ROOT=$1
 export USER_LOG_DIR=$2

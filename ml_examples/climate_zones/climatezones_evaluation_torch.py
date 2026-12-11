@@ -22,11 +22,16 @@ by the training script.
 
 Example::
 
-    python climatezones_evaluation.py \\
+    python climatezones_evaluation_torch.py \\
         --config-path config.json \\
         --stats-path stats.json \\
         --model-path cz_model.pth \\
-        --output-dir ./evaluation_output
+        --evaluation-dir ./evaluation_output
+
+CLI values override matching keys in ``config.json``. ``exp_dir`` defaults to
+``experiments/climate_zones``; model artifacts default to its ``models``
+subdirectory and evaluation outputs to its ``evaluation`` subdirectory.
+Relative paths are interpreted from the working directory.
 """
 
 from __future__ import annotations
@@ -51,6 +56,7 @@ import sklearn.preprocessing  # noqa: E402
 import torch  # noqa: E402
 
 from climatezones_training_torch import ClimateZoneClassifier  # noqa: E402
+from climatezones_training_torch import MODEL_CHECKPOINT_FNAME, MODEL_FINAL_FNAME, STATS_FNAME  # noqa: E402
 
 SPLIT_NAMES = ("train", "val", "test")
 TARGET_OPTIONS = ("climate_group", "climate_subgroup")
@@ -71,6 +77,8 @@ class EvaluationConfig:
     resolution: float
     training_data_dir: Path
     evaluation_dir: Path
+    exp_dir: Path
+    epoch_num: Optional[int] = None
 
 
 def parse_args(argv: Optional[List[str]] = None) -> EvaluationConfig:
@@ -88,20 +96,20 @@ def parse_args(argv: Optional[List[str]] = None) -> EvaluationConfig:
     parser.add_argument(
         "--config-path",
         type=Path,
-        default=Path("config.json"),
+        default=Path(__file__).with_name("config.json"),
         help="Path to the tutorial JSON config file",
     )
     parser.add_argument(
         "--stats-path",
         type=Path,
-        default=Path("stats.json"),
+        default=None,
         help="Path to JSON file of normalisation stats and target classes "
         "calculated on the training set (logged to MLflow by the training script)",
     )
     parser.add_argument(
         "--model-path",
         type=Path,
-        default=Path("cz_model.pth"),
+        default=None,
         help="Path to the PyTorch model saved by climatezones_training_torch.py",
     )
     parser.add_argument(
@@ -111,28 +119,69 @@ def parse_args(argv: Optional[List[str]] = None) -> EvaluationConfig:
         help="Resolution of the ML-ready dataset in degrees (must be in config)",
     )
     parser.add_argument(
-        "--training-data-dir",
+        "--training-data-dir", "--training-datadir",
         type=Path,
-        default=Path.cwd(),
-        help="Directory containing the training data",
+        default=None,
+        help="Directory containing ML-ready CSVs (default: config or platform ml_ready)",
     )
     parser.add_argument(
         "--evaluation-dir",
         type=Path,
-        default=Path.cwd(),
+        default=None,
         help="Directory to write evaluation metrics and plots to",
     )
-    args = parser.parse_args(argv)
-
-
-    return EvaluationConfig(
-        config_path=args.config_path,
-        stats_path=args.stats_path,
-        model_path=args.model_path,
-        resolution=args.resolution,
-        training_data_dir=args.training_data_dir,
-        evaluation_dir=args.evaluation_dir,
+    parser.add_argument("--exp-dir", type=Path, help="Experiment directory (default: config)")
+    parser.add_argument(
+        "--model-output-dir", type=Path,
+        help="Directory containing the trained model and stats.json (default: config)",
     )
+    parser.add_argument(
+        "--epoch-num", type=int, default=None,
+        help="Epoch being evaluated. Outputs are written to an 'epoch<N>' subdirectory "
+        "of the evaluation directory and get an 'epoch_<N>' filename suffix",
+    )
+    args = parser.parse_args(argv)
+    tutorial_config = load_json(args.config_path)
+
+    exp_dir = args.exp_dir
+    training_data_dir = args.training_data_dir
+
+    if training_data_dir is None:
+        training_data_dir = Path(tutorial_config["training_data_dir"])
+
+    model_output_dir = args.model_output_dir
+    if args.stats_path is None:
+        stats_path = model_output_dir / STATS_FNAME
+    else:
+        stats_path = args.stats_path
+
+    evaluation_dir = args.evaluation_dir or Path(
+        tutorial_config.get("evaluation_dir") or exp_dir / "evaluation"
+    )
+    if args.epoch_num is not None:
+        evaluation_dir = evaluation_dir / f"epoch{args.epoch_num}"
+    else:
+        evaluation_dir = evaluation_dir / "final"
+
+    if args.model_path is None:
+        if args.epoch_num is not None:
+            model_path = model_output_dir / MODEL_CHECKPOINT_FNAME.format(epoch=args.epoch_num)
+        else:
+            model_path = model_output_dir / MODEL_FINAL_FNAME
+    else:
+        model_path = args.model_path
+
+    cli_cfg = EvaluationConfig(
+        config_path=args.config_path,
+        stats_path=stats_path,
+        model_path=model_path,
+        resolution=args.resolution,
+        training_data_dir=training_data_dir,
+        evaluation_dir=evaluation_dir,
+        exp_dir=exp_dir,
+        epoch_num=args.epoch_num,
+    )
+    return cli_cfg, tutorial_config
 
 
 def load_json(path: Path) -> Dict:
@@ -160,7 +209,7 @@ def get_platform_dir(select_platform: str, config: Dict) -> Path:
     return root_path
 
 
-def get_ml_ready_path(config: Dict, resolution: float) -> Path:
+def get_ml_ready_path(config: Dict, resolution: float, training_data_dir: Path) -> Path:
     """Build the path to the ML-ready CSV file for a given resolution.
 
     Args:
@@ -171,9 +220,14 @@ def get_ml_ready_path(config: Dict, resolution: float) -> Path:
         Path to the ML-ready CSV file.
     """
     resolutions_dict = {float(k): v for k, v in config["resolutions_names"].items()}
-    root_data_dir = get_platform_dir(config["platform"], config)
+    if training_data_dir is None:
+        root_data_dir = get_platform_dir(config["platform"], config)
+        ml_ready_dir = root_data_dir / "ml_ready"
+    else:
+        ml_ready_dir = training_data_dir
     fname = config["csv_out_template"].format(resolution=resolutions_dict[resolution])
-    return root_data_dir / "ml_ready" / fname
+    mlready_path = ml_ready_dir / fname
+    return mlready_path
 
 
 def get_predictors(columns: List[str]) -> List[str]:
@@ -302,7 +356,7 @@ def load_model(model_path: Path) -> Tuple[torch.nn.Module, torch.device]:
 
     model = torch.load(model_path,
                        weights_only=False,
-                       map_location=torch.device('cpu'),
+                       map_location=device,
                        )
     model.eval()
     return model, device
@@ -434,7 +488,9 @@ def _get_data_splits(args: EvaluationConfig, tutorial_config: Dict) -> Tuple[pan
     """Load the ML-ready data and split into train/val/test sets."""
 
     stats_dict = load_json(args.stats_path)
-    mlready_data_path = get_ml_ready_path(tutorial_config, resolution=args.resolution)
+    mlready_data_path = get_ml_ready_path(tutorial_config,
+                                          training_data_dir=args.training_data_dir,
+                                          resolution=args.resolution)
 
     if not mlready_data_path.is_file():
         raise FileNotFoundError(f"ML-ready CSV not found: {mlready_data_path}")
@@ -452,20 +508,19 @@ def _get_data_splits(args: EvaluationConfig, tutorial_config: Dict) -> Tuple[pan
     return train_df, val_df, test_df, stats_dict, predictors
 
 
-def evaluate(cfg: EvaluationConfig) -> pandas.DataFrame:
+def evaluate(cfg: EvaluationConfig, tutorial_config: Dict) -> pandas.DataFrame:
     """Run the end-to-end evaluation and write metrics and plots to the output dir.
 
     Args:
         cfg: Evaluation configuration.
+        tutorial_config: Tutorial configuration dictionary read fom config.json
 
     Returns:
         Dataframe of per-class metrics for each split.
     """
-    tutorial_config = load_json(cfg.config_path)
-
     train_df, val_df, test_df, stats_dict, predictors = _get_data_splits(cfg, tutorial_config)
 
-    print(f"Train class counts:\n{train_df[tutorial_config['target_var']].value_counts()}")
+    print(f"Train class counts:\n{train_df[tutorial_config['target_variable']].value_counts()}")
 
     # Apply the same transforms as were used on the training data.
     input_scaler = build_input_scaler(stats_dict)
@@ -474,7 +529,7 @@ def evaluate(cfg: EvaluationConfig) -> pandas.DataFrame:
     xy_splits = prepare_splits(
         dict(zip(SPLIT_NAMES, (train_df, val_df, test_df))),
         predictors,
-        tutorial_config['target_var'],
+        tutorial_config['target_variable'],
         input_scaler,
         target_encoder,
     )
@@ -487,14 +542,15 @@ def evaluate(cfg: EvaluationConfig) -> pandas.DataFrame:
     }
 
     cfg.evaluation_dir.mkdir(parents=True, exist_ok=True)
+    suffix = f"_epoch_{cfg.epoch_num}" if cfg.epoch_num is not None else ""
 
-    metrics_df = calculate_metrics(y_true_pred, class_labels, tutorial_config["target_var"])
-    metrics_path = cfg.evaluation_dir / f"climate_zones_{tutorial_config['target_var']}_metrics.csv"
+    metrics_df = calculate_metrics(y_true_pred, class_labels, tutorial_config["target_variable"])
+    metrics_path = cfg.evaluation_dir / f"climate_zones_{tutorial_config['target_variable']}_metrics{suffix}.csv"
     metrics_df.to_csv(metrics_path, index=False)
     print(f"Metrics written to {metrics_path}\n{metrics_df}")
 
-    fig = plot_metrics(metrics_df, list(SPLIT_NAMES), tutorial_config["target_var"])
-    fig.savefig(cfg.evaluation_dir / f"climate_zones_{tutorial_config['target_var']}_metrics.png")
+    fig = plot_metrics(metrics_df, list(SPLIT_NAMES), tutorial_config["target_variable"])
+    fig.savefig(cfg.evaluation_dir / f"climate_zones_{tutorial_config['target_variable']}_metrics{suffix}.png")
     matplotlib.pyplot.close(fig)
 
     for split_name, (y_true, y_pred) in y_true_pred.items():
@@ -502,7 +558,7 @@ def evaluate(cfg: EvaluationConfig) -> pandas.DataFrame:
         fig = plot_confusion_matrix(
             conf_matrix, class_labels, f"climatezones_confusion matrix ({split_name})"
         )
-        fig.savefig(cfg.evaluation_dir / f"climate_zones_{tutorial_config['target_var']}_{split_name}.png")
+        fig.savefig(cfg.evaluation_dir / f"climate_zones_{tutorial_config['target_variable']}_{split_name}{suffix}.png")
         matplotlib.pyplot.close(fig)
 
     return metrics_df
@@ -510,14 +566,17 @@ def evaluate(cfg: EvaluationConfig) -> pandas.DataFrame:
 
 def main(argv: Optional[List[str]] = None) -> None:
     """Parse arguments and run the evaluation."""
-    cfg = parse_args(argv)
-
+    cfg, tutorial_config = parse_args(argv)
+    if cfg.epoch_num is not None:
+        epoch_str = f'epoch num {cfg.epoch_num}'
+    else:
+        epoch_str = 'end of run'
+    print(f"Evaluating model {cfg.model_path} on resolution {cfg.resolution}° at {epoch_str}")
     start_dt = datetime.datetime.now()
-    metrics_df = evaluate(cfg)
+    metrics_df = evaluate(cfg, tutorial_config)
 
-    metrics_path = cfg.evaluation_dir / 'cs_metrics.csv'
-    metrics_df.to_csv(metrics_path, index=False)
-    print(f"Metrics written to {metrics_path}")
+    # metrics_path = cfg.evaluation_dir / 'cz_metrics.csv'
+    # metrics_df.to_csv(metrics_path, index=False)
 
     print(f"Evaluation took {datetime.datetime.now() - start_dt}")
 

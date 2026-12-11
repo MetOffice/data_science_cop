@@ -1,6 +1,6 @@
 # (C) British Crown Copyright 2017-2026, Met Office.
 # Please see LICENSE.md for license details.
-"""Tests for the key functions in ``climatezones_evaluation.py``.
+"""Tests for the key functions in ``climatezones_evaluation_torch.py``.
 
 Run with::
 
@@ -8,6 +8,8 @@ Run with::
 """
 
 import json
+import os
+import subprocess
 from pathlib import Path
 
 import numpy
@@ -15,7 +17,7 @@ import pandas
 import pytest
 import torch
 
-import climatezones_evaluation as cze
+import climatezones_evaluation_torch as cze
 from climatezones_training_torch import ClimateZoneClassifier
 
 CLASSES = ["A", "B", "C", "D", "E"]
@@ -48,6 +50,9 @@ def tutorial_config(tmp_path: Path) -> dict:
         "random_seed": 12345,
         "resolutions_names": {"0.5": "0p5", "1.0": "1p0"},
         "csv_out_template": "climate_zones_{resolution}.csv",
+        "test_fraction": 0.1,
+        "val_fraction": 0.1,
+        "target_var": "climate_group",
     }
 
 
@@ -62,7 +67,7 @@ def test_get_platform_dir_unknown_platform_falls_back_to_home(tutorial_config, m
 
 
 def test_get_ml_ready_path(tutorial_config):
-    path = cze.get_ml_ready_path(tutorial_config, 1.0)
+    path = cze.get_ml_ready_path(tutorial_config, 1.0, training_data_dir=None)
     expected = (
         Path(tutorial_config["default_dirs"]["test"])
         / "climate_zones"
@@ -71,6 +76,15 @@ def test_get_ml_ready_path(tutorial_config):
     )
     assert path == expected
 
+
+def test_get_ml_ready_path_argument(tutorial_config):
+    arg_data_path = Path('/path/to/training/data')
+    path = cze.get_ml_ready_path(tutorial_config, 1.0, training_data_dir=arg_data_path)
+    expected = (
+        arg_data_path
+        / "climate_zones_1p0.csv"
+    )
+    assert path == expected
 
 def test_get_predictors_selects_precip_then_temp_means(zones_df):
     predictors = cze.get_predictors(list(zones_df.columns))
@@ -149,15 +163,90 @@ def test_calculate_confusion_matrix():
 
 def test_parse_args_defaults():
     cfg = cze.parse_args([])
-    assert cfg.model_path == Path("cz_model.pth")
-    assert cfg.algorithm_name == "torch_nn"
-    assert cfg.target_var == "climate_group"
+    assert cfg.model_path == Path("experiments/climate_zones/models/cz_model.pth")
     assert cfg.resolution == 1.0
-    assert cfg.device in ("cpu", "cuda:0")
 
 
-def test_parse_args_device_override():
-    assert cze.parse_args(["--device", "cpu"]).device == "cpu"
+def test_parse_args_config_and_cli_precedence(tmp_path, tutorial_config):
+    tutorial_config.update({
+        "exp_dir": str(tmp_path / "experiment"),
+        "training_data_dir": str(tmp_path / "data"),
+        "model_output_dir": str(tmp_path / "models"),
+        "evaluation_dir": str(tmp_path / "results"),
+        "resolution": 0.5,
+    })
+    config_path = tmp_path / "config.json"
+    config_path.write_text(json.dumps(tutorial_config))
+    args = ["--config-path", str(config_path)]
+    cfg = cze.parse_args(args)
+    assert cfg.exp_dir == tmp_path / "experiment"
+    assert cfg.training_data_dir == tmp_path / "data"
+    assert cfg.model_path == tmp_path / "models" / "cz_model.pth"
+    assert cfg.stats_path == tmp_path / "models" / "stats.json"
+    assert cfg.evaluation_dir == tmp_path / "results"
+    assert cfg.resolution == 0.5
+
+    cfg = cze.parse_args(args + [
+        "--exp-dir", str(tmp_path / "other experiment"),
+        "--model-output-dir", str(tmp_path / "other models"),
+        "--training-datadir", str(tmp_path / "other data"),
+        "--evaluation-dir", str(tmp_path / "other results"),
+        "--resolution", "1.0",
+    ])
+    assert cfg.exp_dir == tmp_path / "other experiment"
+    assert cfg.model_path == tmp_path / "other models" / "cz_model.pth"
+    assert cfg.training_data_dir == tmp_path / "other data"
+    assert cfg.evaluation_dir == tmp_path / "other results"
+    assert cfg.resolution == 1.0
+
+
+def test_parse_args_platform_and_artifact_fallbacks(tmp_path, tutorial_config):
+    config_path = tmp_path / "config.json"
+    config_path.write_text(json.dumps(tutorial_config))
+    cfg = cze.parse_args([
+        "--config-path", str(config_path), "--exp-dir", str(tmp_path / "exp"),
+        "--model-path", str(tmp_path / "custom.pth"),
+        "--stats-path", str(tmp_path / "custom.json"),
+    ])
+    assert cfg.training_data_dir == tmp_path / "climate_zones" / "ml_ready"
+    assert cfg.model_output_dir == tmp_path / "exp" / "models"
+    assert cfg.evaluation_dir == tmp_path / "exp" / "evaluation"
+    assert cfg.model_path == tmp_path / "custom.pth"
+    assert cfg.stats_path == tmp_path / "custom.json"
+
+
+@pytest.mark.parametrize("env_only", [False, True])
+def test_evaluation_launcher_exports_arguments(tmp_path, env_only):
+    script = Path(cze.__file__).with_name("run_climate_zones_evaluation_torch.sh")
+    command = '''
+conda() { printf 'conda:%s\\n' "$*"; }
+python() {
+    printf 'env:%s\\n' "$REPO_ROOT" "$EXP_DIR" "$TRAINING_DATADIR" "$MODEL_OUTPUT_DIR" "$CONDA_ENV"
+    printf 'arg:%s\\n' "$@"
+}
+export -f conda python
+bash "$@"
+'''
+    values = [str(tmp_path / name) for name in ("repo root", "experiment", "data", "models")]
+    env = os.environ.copy()
+    if env_only:
+        env.update(zip(
+            ("REPO_ROOT", "EXP_DIR", "TRAINING_DATADIR", "MODEL_OUTPUT_DIR", "CONDA_ENV"),
+            [*values, "test_env"],
+        ))
+    args = [] if env_only else [*values, "test_env", "--resolution", "0.5"]
+    result = subprocess.run(
+        ["bash", "-c", command, "launcher-test", str(script), *args],
+        check=True, capture_output=True, text=True, env=env,
+    )
+    for value in [*values, "test_env"]:
+        assert f"env:{value}\n" in result.stdout
+    assert "conda:activate test_env" in result.stdout
+    assert "arg:--training-data-dir" in result.stdout
+    assert "arg:--model-output-dir" in result.stdout
+    if not env_only:
+        assert "arg:--resolution\narg:0.5\n" in result.stdout
+
 
 
 @pytest.mark.parametrize(
@@ -197,15 +286,15 @@ def save_model(model_path: Path, input_dim: int = 24) -> ClimateZoneClassifier:
 def test_load_model_matches_saved_model(tmp_path):
     model_path = tmp_path / "cz_model.pth"
     saved_model = save_model(model_path)
-    loaded_model = cze.load_model(model_path, "cpu")
+    loaded_model, device = cze.load_model(model_path)
     assert not loaded_model.training
     x = torch.rand(5, 24)
     torch.testing.assert_close(loaded_model(x), saved_model(x))
 
 
-def _write_inputs(tmp_path, zones_df, tutorial_config):
+def _write_inputs(tmp_path, zones_df, tutorial_config, training_data_dir):
     """Write config, stats and ML-ready CSV files for an end-to-end run."""
-    csv_path = cze.get_ml_ready_path(tutorial_config, 1.0)
+    csv_path = cze.get_ml_ready_path(tutorial_config, resolution=1.0, training_data_dir=training_data_dir)
     csv_path.parent.mkdir(parents=True)
     zones_df.to_csv(csv_path, index=False)
 
@@ -224,27 +313,28 @@ def _write_inputs(tmp_path, zones_df, tutorial_config):
 
 
 def test_main_with_torch_model(tmp_path, zones_df, tutorial_config):
-    config_path, stats_path = _write_inputs(tmp_path, zones_df, tutorial_config)
     model_path = tmp_path / "cz_model.pth"
     save_model(model_path)
-    out_dir = tmp_path / "out"
+    eval_dir = tmp_path / "eval"
+    train_data_dir = tmp_path / "ml_ready"
+    config_path, stats_path = _write_inputs(tmp_path, zones_df, tutorial_config, train_data_dir)
 
     cze.main([
         "--config-path", str(config_path),
         "--stats-path", str(stats_path),
         "--model-path", str(model_path),
-        "--device", "cpu",
-        "--batch-size", "64",
-        "--output-dir", str(out_dir),
+        "--training-data-dir", str(train_data_dir),
+        "--evaluation-dir", str(eval_dir),
     ])
 
-    metrics_df = pandas.read_csv(out_dir / "torch_nn_climate_group_metrics.csv")
+    metrics_path = eval_dir / "climate_zones_climate_group_metrics.csv"
+    assert metrics_path.is_file()
+    metrics_df = pandas.read_csv(metrics_path)
     assert list(metrics_df["climate_group"]) == CLASSES
     scores = metrics_df.drop(columns="climate_group")
     assert ((scores >= 0) & (scores <= 1)).all().all()
-    assert (out_dir / "torch_nn_climate_group_metrics.png").is_file()
     for split_name in cze.SPLIT_NAMES:
-        assert (out_dir / f"torch_nn_climate_group_confusion_{split_name}.png").is_file()
+        assert (eval_dir / f"climate_zones_climate_group_{split_name}.png").is_file()
 
 
 def test_main_missing_data_raises(tmp_path, tutorial_config):
