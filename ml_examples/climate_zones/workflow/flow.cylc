@@ -1,0 +1,126 @@
+#!jinja2
+# to run this workflow, use the following command:
+# cylc vip --set-file flow.opt
+
+
+[scheduling]
+    cycling mode = integer
+    initial cycle point = 1
+    final cycle point = {{ NUM_EPOCHS }}
+    #final cycle point = 10
+    [[graph]]
+        R1 = """
+        init_tasks => data_prep => train_model
+        """
+
+        P1 = """
+        train_model[-P1] => train_model => evaluate_model
+        """
+
+[runtime]
+    [[root]]
+
+    [[SPICE_CPU]]
+        platform = spice
+        [[[directives]]]
+        --partition = cpu
+        --mem = 8G
+        --ntasks = 1
+
+    [[SPICE_GPU]]
+        platform = slx
+        [[[directives]]]
+            --partition = {{SPICE_GPU_PARTITION}}
+            --gres = gpu:{{SPICE_NUM_GPUS}}
+            --mem = 0
+{% if "gpum" in SPICE_GPU_PARTITION %}
+            --ntasks = 1 # this ensures that we don't get weird behaviour from pytorch
+{% elif SPICE_GPU_PARTITION == "gpu" %}
+            --ntasks = 40
+{% else %}
+            --ntasks = 4
+{% endif %}
+
+    [[init_tasks]]
+        inherit = SPICE_CPU
+        script = """
+        echo Create shared directories for training data, model output, and evaluation results
+        mkdir -p {{TRAINING_DATA_DIR}}
+        mkdir -p {{MODEL_OUTPUT_DIR}}
+        mkdir -p {{EVALUATION_DIR}}
+        """
+        execution time limit = PT5M
+
+
+    [[data_prep]]
+    inherit = SPICE_CPU
+    script = """{{REPO_ROOT}}/{{SCRIPT_REL_DIR}}/run_climate_zones_data_prep.sh {{REPO_ROOT}} {{ARTIFACTS_DIR}} {{TRAINING_DATA_DIR}} {{RESOLUTION}} {{CONDA_ENV_NAME}}"""
+    execution time limit = PT1H
+        [[[directives]]]
+            --ntasks = 8
+            --mem = 64G
+
+
+
+    [[train_model]]
+# making execution time dependant on resolution and compute node type
+{% if USE_GPU %}
+        inherit = SPICE_GPU
+    {% set training_minutes = 5 %}
+{% else %}
+        inherit = SPICE_CPU
+    {% set training_minutes = 20 %}
+{% endif %}
+
+{% if RESOLUTION | float == 0.5 %}
+        execution time limit = PT{{ training_minutes * 4 }}M
+{% elif RESOLUTION | float == 0.1 %}
+        execution time limit = PT{{ training_minutes * 40 }}M
+{% else %}
+        execution time limit = PT{{ training_minutes }}M
+{% endif %}
+        # need to specify the output file for each epoch explicitly
+        script = """{{REPO_ROOT}}/{{SCRIPT_REL_DIR}}/run_climate_zones_training.sh {{REPO_ROOT}} {{ARTIFACTS_DIR}} {{TRAINING_DATA_DIR}} {{MODEL_OUTPUT_DIR}} {{RESOLUTION}} {{CONDA_ENV_NAME}} """
+        [[[directives]]]
+{% if USE_GPU %}
+    {% if "gpum" in SPICE_GPU_PARTITION %}
+            --ntasks = 1 # this ensures that we don't get weird behaviour from pytorch
+    {% elif SPICE_GPU_PARTITION == "gpu" %}
+            --ntasks = 40
+    {% else %}
+            --ntasks = 4
+    {% endif %}
+            --mem = 0
+{% else %}
+            --ntasks = 4
+            --mem = 32G
+{% endif %}
+
+
+        [[[environment]]]
+            LEARNING_RATE = {{LEARNING_RATE}}
+            BATCH_SIZE = {{BATCH_SIZE}}
+            START_EPOCH_NUM = $((CYLC_TASK_CYCLE_POINT-1))
+            NUM_EPOCHS = 1 # do 1 epoch to split up training into smaller jobs for better scheduling and reduced queue times
+            MLFLOW_RUN_NAME = {{MLFLOW_RUN_NAME}}
+
+    [[evaluate_model]]
+        inherit = SPICE_CPU
+        script = """{{REPO_ROOT}}/{{SCRIPT_REL_DIR}}/run_climate_zones_evaluation_torch.sh {{REPO_ROOT}} {{TRAINING_DATA_DIR}} {{MODEL_OUTPUT_DIR}} {{EVALUATION_DIR}} {{RESOLUTION}} {{CONDA_ENV_NAME}} ${EVAL_EPOCH}"""
+        execution time limit = PT20M
+        # need to specify the output file for each epoch explicitly
+        [[[directives]]]
+            --ntasks = 4
+{% if RESOLUTION | float == 0.1 %}
+            --mem = 64G
+{% elif RESOLUTION | float == 0.5 %}
+            --mem = 16G
+{% else %}
+            --mem = 8G
+{% endif %}
+
+
+        [[[environment]]]
+            EVAL_EPOCH = $((CYLC_TASK_CYCLE_POINT-1))
+
+
