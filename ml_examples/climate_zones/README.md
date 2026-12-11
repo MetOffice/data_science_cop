@@ -7,11 +7,13 @@ will learn how to build a machine learning pipeline by building a model to predi
 key climate means and indicators. We will also look at how climate models predict shifts in climate-zone classifications
 as the climate changes in the future.
 
-# Tutorial Pathway
+The tutorial also demonstrates different ways of running training and related ML tasks, through notebooks and scripts, on CPUs and GPUs, interactively or batch submission.
+
+# Notebooks - Tutorial Pathway
 
 - [Data Exploration](ClimateZones_DataExploration.ipynb)
 - [Building a Training Pipeline](ClimateZones_TrainingPipeline.ipynb)
-- [Predictions and Visualisation](ClimateZones_InferenceVisualisation.ipynb)
+- [Predictions and Visualisations](ClimateZones_InferenceVisualisation.ipynb)
 - [Model Evaluation](ClimateZones_Evaluation.ipynb)
 - [Training in PyTorch](ClimateZones_Training_Torch.ipynb)
 
@@ -88,19 +90,9 @@ To execute a workflow through the Slurm submission scripts, run the scripts in t
 By default, the data preparation and evaluation scripts use CPU nodes on SPICE, while the training script submits to GPU nodes.
 
 ## Running as a Cylc workflow
-A [Cylc workflow](https://cylc.github.io/cylc-doc/latest/html/) orchestrates batch jobs in the correct order and with the correct configuration.
 
-The configuration is defined in the `flow.opt` file, which is supplied as an argument to the Cylc commands. The Cylc workflow can be run as follows:
+See the `[workflow readme file](workflow/README.md) for more info on the cylc workflow that runs all the scripts together.
 
-```bash
-cd workflow
-cylc vip --workflow-name my_training_demo --set-file $PWD/flow.opt   
-``` 
-
-The particular advantage of the Cylc workflow is that it splits the training run into multiple tasks, with one task per epoch.
-This makes it more suitable for submission to a Slurm cluster with a fair-use queuing policy, as used by most clusters.
-It also means that the training job will not exceed queue limits for larger training jobs.
-    
 ## Environments
 
 This tutorial has been tested on the SciTools ML community environment, which can be accessed as follows:
@@ -111,8 +103,17 @@ This tutorial has been tested on the SciTools ML community environment, which ca
 
 An alternative smaller environment is available in this repo at `environments/requirements_pytorch.yml`.
 
-To run training on a GPU, you will need to tell Conda to use the GPU version of PyTorch.
+To run training on a GPU, you will need to tell Conda to use the GPU version of PyTorch. This happens automatically when building the environment in an environment with a GPU, but **this is not recommended** as it is not a good use of limited GPU resources. Instead, you build on a standard CPU node and specify an environment variable telling conda to use a CUDA version in building the environment, as shown in this example:
+
+```
+export CONDA_OVERRIDE_CUDA=13.4
+conda env create --file environments.yml
+```
+
 The `environments/build_spice_gpu.sh` script shows how to build an environment on a CPU node that will be able to use the GPU.
+
+The scripts in this tutorial include a print statement to show whether they are using the CPU or GPU, so check this output to confirm that the script is using the GPU correctly. An example python command to check this is `torch.cude.is_available()`.
+
 
 
 

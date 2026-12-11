@@ -29,7 +29,7 @@ export CONFIG_PATH=${REPO_ROOT}/ml_examples/climate_zones/config.json
 export SCRIPT_DIR=${REPO_ROOT}/ml_examples/climate_zones
 
 # -------- MLflow server configuration --------
-export MLFLOW_PORT="4455"
+export MLFLOW_PORT=$(( 4000 + RANDOM % 100))
 export MLFLOW_HOME=${LOG_DIR}
 export MLFLOW_ARTIFACTS_DIR=${MLFLOW_HOME}/artifacts
 if [ ! -d ${MLFLOW_ARTIFACTS_DIR} ];then
