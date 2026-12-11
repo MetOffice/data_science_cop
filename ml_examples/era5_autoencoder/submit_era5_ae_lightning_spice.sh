@@ -14,7 +14,7 @@ cd ${REPO_ROOT}/ml_examples/era5_autoencoder/
 
 export SPICE_PARTITION=${SPICE_PARTITION:=gpum}
 export SPICE_NUM_GPUS=${SPICE_NUM_GPUS:=4}
-export SPICE_GPU_ARGS="--partition=${SPICE_PARTITION} --gres=gpu:${SPICE_NUM_GPUS} --ntasks=40 --mem=0"
+export SPICE_GPU_ARGS="--partition=${SPICE_PARTITION} --gres=gpu:${SPICE_NUM_GPUS} --ntasks 1 --mem=0"
 echo executing on partition ${SPICE_PARTITION} with ${SPICE_NUM_GPUS} GPUs
 
 export JOBNAME=era5_ae_train_lightning_${SPICE_PARTITION}${SPICE_NUM_GPUS}_$(date '+%Y%m%d%H%M%S')
