@@ -18,11 +18,11 @@ It also means that the training job will not exceed queue limits for larger trai
 Their are various parameters that can be varied.  The default version of the parameters are specific in the `flow.opt` file, but any parameter can be overwritten as required by adding am extra argument like `--set "MY_VAR='STRING_VALUE'"`
 
 Info on parameters:
-`USE_GPU` - Can be `True` or `False`, specifies whether the training tasks are run on GPU. Other tasks are run on CPU nodes in all cases.
-`SPICE_GPU_PARTITION` - If `USE_GPU=True`, then this specifies which GPU partition to use, throug the sbatch argument `--partition $SPICE_GPU_PARTITION`.
-`SPICE_NUM_GPUS`  - If `USE_GPU=True`, then this specifies which the number of slots in the GPU partition to use, throug the sbatch argument `--gres=gpu:$SPICE_NUM_GPUS`. The number of slots available depends on the partition used, please see the user documentation for your platform (e.g. [SPICE](https://wwwspice/docs/), [JASMIN](https://help.jasmin.ac.uk/docs/batch-computing/orchid-gpu-cluster/)) to understand valid resource requests for that partition.
-`BATTCH_SIZE` - The batch size to use in training. Other ML training parameters are also configurable. These are important for improving compute utilisation and model skill.
-`CONDA_ENV_NAME` - The name of the conda environment to use. If using GPUs, make sure the environment has been built with appropriate libraries to use the GPU.
+- `USE_GPU` - Can be `True` or `False`, specifies whether the training tasks are run on GPU. Other tasks are run on CPU nodes in all cases.
+- `SPICE_GPU_PARTITION` - If `USE_GPU=True`, then this specifies which GPU partition to use, through the sbatch argument `--partition $SPICE_GPU_PARTITION`.
+- `SPICE_NUM_GPUS`  - If `USE_GPU=True`, then this specifies which the number of slots in the GPU partition to use, through the sbatch argument `--gres=gpu:$SPICE_NUM_GPUS`. The number of slots available depends on the partition used, please see the user documentation for your platform (e.g. [SPICE](https://wwwspice/docs/), [JASMIN](https://help.jasmin.ac.uk/docs/batch-computing/orchid-gpu-cluster/)) to understand valid resource requests for that partition.
+- `BATCH_SIZE` - The batch size to use in training. Other ML training parameters are also configurable. These are important for improving compute utilisation and model skill.
+- `CONDA_ENV_NAME` - The name of the conda environment to use. If using GPUs, make sure the environment has been built with appropriate libraries to use the GPU.
 
     
 ### Workflow data
