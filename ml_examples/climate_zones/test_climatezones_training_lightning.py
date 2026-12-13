@@ -16,7 +16,7 @@ import climatezones_training_lightning as training
 
 @pytest.fixture
 def config_path(tmp_path):
-    """Write configuration with distinctive values to exercise config fallbacks."""
+    """Write configuration used by data loading and CLI tests."""
     config = {
         "platform": "test",
         "default_dirs": {"test": str(tmp_path)},
@@ -39,27 +39,33 @@ def config_path(tmp_path):
     return path
 
 
-def test_config_defaults(config_path, tmp_path):
-    cfg = training.parse_args(["--config-path", str(config_path)])
-    assert cfg.exp_dir == tmp_path / "experiment"
-    assert cfg.training_data_dir == tmp_path / "data"
-    assert cfg.model_output_dir == tmp_path / "models"
-    assert (cfg.learning_rate, cfg.batch_size, cfg.num_epochs, cfg.resolution) == (0.02, 8, 3, 0.5)
+def cli_args(config_path, *extra):
+    return [
+        "--config-path", str(config_path),
+        "--learning-rate", "0.01",
+        "--batch-size", "4",
+        "--num-epochs", "5",
+        *extra,
+    ]
+
+
+def test_cli_defaults_match_torch_training(config_path):
+    cfg = training.parse_args(cli_args(config_path))
+    assert cfg.input_dir is None
+    assert cfg.output_dir == Path.cwd()
+    assert (cfg.learning_rate, cfg.batch_size, cfg.num_epochs, cfg.resolution) == (
+        0.01, 4, 5, "1.0",
+    )
     assert cfg.start_epoch_num == 0
     assert cfg.starting_checkpoint is None
 
 
-@pytest.mark.parametrize("from_config", [False, True])
-def test_resume_arguments(config_path, tmp_path, from_config):
-    checkpoint = tmp_path / "epoch=2.ckpt"
+def test_resume_arguments(config_path, tmp_path):
+    checkpoint = tmp_path / "cz_checkpoint_2.ckpt"
     checkpoint.touch()
-    args = ["--config-path", str(config_path)]
-    if from_config:
-        config = json.loads(config_path.read_text())
-        config.update(start_epoch_num=3, starting_checkpoint=str(checkpoint))
-        config_path.write_text(json.dumps(config))
-    else:
-        args += ["--start-epoch-num", "3", "--starting-checkpoint", str(checkpoint)]
+    args = cli_args(
+        config_path, "--start-epoch-num", "3", "--starting-checkpoint", str(checkpoint),
+    )
     cfg = training.parse_args(args)
     assert cfg.start_epoch_num == 3
     assert cfg.starting_checkpoint == checkpoint
@@ -72,22 +78,21 @@ def test_resume_arguments(config_path, tmp_path, from_config):
 ])
 def test_invalid_resume_arguments(config_path, args):
     with pytest.raises(SystemExit):
-        training.parse_args(["--config-path", str(config_path), *args])
+        training.parse_args(cli_args(config_path, *args))
 
 
-def test_zero_epoch_overrides_config_and_ignores_checkpoint(config_path):
-    config = json.loads(config_path.read_text())
-    config.update(start_epoch_num=5, starting_checkpoint="/missing/checkpoint.ckpt")
-    config_path.write_text(json.dumps(config))
-    cfg = training.parse_args(["--config-path", str(config_path), "--start-epoch-num", "0"])
+def test_zero_epoch_ignores_checkpoint(config_path):
+    cfg = training.parse_args(cli_args(
+        config_path, "--starting-checkpoint", "/missing/checkpoint.ckpt",
+    ))
     assert cfg.start_epoch_num == 0
 
 
 def test_fresh_fit_does_not_load_checkpoint(config_path, monkeypatch):
-    cfg = training.parse_args([
-        "--config-path", str(config_path),
+    cfg = training.parse_args(cli_args(
+        config_path,
         "--starting-checkpoint", "/missing/checkpoint.ckpt",
-    ])
+    ))
     trainer_class = Mock()
     monkeypatch.setattr(training.lightning, "Trainer", trainer_class)
     model, train_loader, val_loader = Mock(), Mock(), Mock()
@@ -128,7 +133,7 @@ def test_resume_restores_weights_optimizer_and_epoch(config_path, tmp_path, monk
         return trainer
 
     monkeypatch.setattr(training.lightning, "Trainer", cpu_trainer)
-    cfg = training.parse_args(["--config-path", str(config_path), "--num-epochs", "2"])
+    cfg = training.parse_args(cli_args(config_path, "--num-epochs", "2"))
     loader = torch.utils.data.DataLoader(
         torch.utils.data.TensorDataset(torch.randn(8, 2), torch.arange(8) % 2),
         batch_size=4,
@@ -136,7 +141,7 @@ def test_resume_restores_weights_optimizer_and_epoch(config_path, tmp_path, monk
 
     def new_model():
         """Construct independent random weights to distinguish them from restored weights."""
-        return training.ClimateZoneClassifier(2, 2, torch.nn.CrossEntropyLoss(), 0.01)
+        return training.ClimateZoneClassifier(2, 2, 0.01)
 
     first_model = new_model()
     training.fit_model(cfg, first_model, loader, loader)
@@ -164,28 +169,21 @@ def test_resume_restores_weights_optimizer_and_epoch(config_path, tmp_path, monk
 
 
 def test_cli_overrides_config(config_path, tmp_path):
-    cfg = training.parse_args([
-        "--config-path", str(config_path),
-        "--exp-dir", str(tmp_path / "new experiment"),
-        "--training-datadir", str(tmp_path / "new data"),
-        "--model-output-dir", str(tmp_path / "new models"),
-        "--learning-rate", "0.01", "--batch-size", "4", "--num-epochs", "5",
+    cfg = training.parse_args(cli_args(
+        config_path,
+        "--input-dir", str(tmp_path / "new data"),
+        "--output-dir", str(tmp_path / "new models"),
         "--resolution", "1.0",
-    ])
-    assert cfg.exp_dir == tmp_path / "new experiment"
-    assert cfg.training_data_dir == tmp_path / "new data"
-    assert cfg.model_output_dir == tmp_path / "new models"
-    assert (cfg.learning_rate, cfg.batch_size, cfg.num_epochs, cfg.resolution) == (0.01, 4, 5, 1.0)
+    ))
+    assert cfg.input_dir == tmp_path / "new data"
+    assert cfg.output_dir == tmp_path / "new models"
+    assert (cfg.learning_rate, cfg.batch_size, cfg.num_epochs, cfg.resolution) == (
+        0.01, 4, 5, "1.0",
+    )
 
 
 def test_platform_fallback(config_path, tmp_path):
-    config = json.loads(config_path.read_text())
-    config["training_data_dir"] = None
-    config["model_output_dir"] = None
-    config_path.write_text(json.dumps(config))
-    cfg = training.parse_args(["--config-path", str(config_path)])
-    assert cfg.training_data_dir == tmp_path / "climate_zones" / "ml_ready"
-    assert cfg.model_output_dir == tmp_path / "experiment" / "models"
+    assert training.get_platform_dir("test", json.loads(config_path.read_text())) == tmp_path / "climate_zones"
 
 
 @pytest.mark.parametrize("args", [
@@ -193,7 +191,7 @@ def test_platform_fallback(config_path, tmp_path):
 ])
 def test_invalid_training_options(config_path, args):
     with pytest.raises(SystemExit):
-        training.parse_args(["--config-path", str(config_path), *args])
+        training.parse_args(cli_args(config_path, *args))
 
 
 def test_prepare_data_uses_directory_resolution_and_config_splits(config_path, tmp_path):
@@ -208,49 +206,40 @@ def test_prepare_data_uses_directory_resolution_and_config_splits(config_path, t
         "climate_subgroup": ["Af", "ET"] * 50,
     })
     frame.to_csv(data_dir / "climate_zones_1p0.csv", index=False)
-    train, val, test, predictors, target = training.prepare_data(config, data_dir, 1.0)
+    train, val, test, predictors, target = training.prepare_data(config, data_dir, "1.0")
     assert (len(train), len(val), len(test)) == (60, 20, 20)
     assert predictors == ["precipitation_1.0_mean", "air_temperature_1.0_mean"]
     assert target == "climate_subgroup"
 
 
 def test_main_passes_resolved_config_and_datasets(config_path, tmp_path, monkeypatch):
-    datasets_and_loaders = tuple(object() for _ in range(6))
-    get_loaders = Mock(return_value=(*datasets_and_loaders, ["feature"], "climate_group", {}))
     train_model = Mock()
-    monkeypatch.setattr(training, "get_data_loaders", get_loaders)
     monkeypatch.setattr(training, "train_model", train_model)
-    training.main(["--config-path", str(config_path)])
-    cfg = get_loaders.call_args.args[0]
-    assert cfg.training_data_dir == tmp_path / "data"
-    assert cfg.model_output_dir.is_dir()
-    assert train_model.call_args.args[2:8] == (
-        *datasets_and_loaders[3:], *datasets_and_loaders[:3],
-    )
+    training.main(cli_args(config_path, "--output-dir", str(tmp_path / "models")))
+    cfg = train_model.call_args.args[0]
+    assert cfg.output_dir == tmp_path / "models"
+    assert cfg.output_dir.is_dir()
 
 
-@pytest.mark.parametrize("env_only", [False, True])
-def test_launcher_exports_and_forwards_arguments(tmp_path, env_only):
+def test_launcher_exports_and_forwards_arguments(tmp_path):
     script = Path(training.__file__).with_name("run_climate_zones_train_lightning.sh")
     command = '''
 conda() { printf 'conda:%s\\n' "$*"; }
-mlflow() { exec sleep 60; }
-curl() { return 0; }
+mlflow() { return 0; }
+sleep() { :; }
 python() {
-    printf 'env:%s\\n' "$REPO_ROOT" "$EXP_DIR" "$TRAINING_DATADIR" "$MODEL_OUTPUT_DIR" "$CONDA_ENV"
+    printf 'env:%s\\n' "$REPO_ROOT" "$LOG_DIR" "$TRAINING_DATA_DIR" "$MODEL_OUTPUT_DIR" "$CONDA_ENV_NAME"
     printf 'arg:%s\\n' "$@"
 }
-export -f conda mlflow curl python
+export -f conda mlflow sleep python
 bash "$@"
 '''
-    values = [str(tmp_path / name) for name in ("repo root", "experiment", "data", "models")]
+    repo_root = tmp_path / "repo root"
+    (repo_root / "ml_examples" / "climate_zones").mkdir(parents=True)
+    values = [str(repo_root), *(str(tmp_path / name) for name in ("logs", "data", "models"))]
     env = os.environ.copy()
-    if env_only:
-        env.update(zip(
-            ("REPO_ROOT", "EXP_DIR", "TRAINING_DATADIR", "MODEL_OUTPUT_DIR", "CONDA_ENV"),
-            [*values, "test_env"],
-        ))
-    args = [] if env_only else [*values, "test_env", "--num-epochs", "7"]
+    env.update(BATCH_SIZE="32", NUM_EPOCHS="15", START_EPOCH_NUM="0")
+    args = [*values, "test_env"]
     result = subprocess.run(
         ["bash", "-c", command, "launcher-test", str(script), *args],
         check=True, capture_output=True, text=True, timeout=15, env=env,
@@ -258,7 +247,6 @@ bash "$@"
     for value in [*values, "test_env"]:
         assert f"env:{value}\n" in result.stdout
     assert "conda:activate test_env" in result.stdout
-    if not env_only:
-        assert "arg:--num-epochs\narg:7\n" in result.stdout
-    assert "arg:--training-data-dir" in result.stdout
-    assert "arg:--model-output-dir" in result.stdout
+    assert "arg:--num-epochs\narg:15\n" in result.stdout
+    assert "arg:--input-dir" in result.stdout
+    assert "arg:--output-dir" in result.stdout

@@ -91,7 +91,16 @@ class WeatherbenchDataset(torch.utils.data.Dataset):
         )
         return select_tensor
 
-def create_data_loaders(wb_arco_path, var_subset, pl_subset, batch_size, train_interval, val_interval, num_data_workers, dev=False):
+def create_data_loaders(
+    wb_arco_path,
+    var_subset,
+    pl_subset,
+    batch_size,
+    train_interval,
+    val_interval,
+    num_data_workers=0,
+    dev=False,
+):
     """
     """
     wb_train_ds = WeatherbenchDataset(wb_arco_path, 
@@ -135,11 +144,10 @@ def create_data_loaders(wb_arco_path, var_subset, pl_subset, batch_size, train_i
 
 
 class Era5AutoEncoder(lightning.LightningModule):
-    def __init__(self, num_channels, loss_function, learning_rate, optimiser, max_pool=False):
+    def __init__(self, num_channels, learning_rate, max_pool=False):
         super().__init__()
         self.num_channels = num_channels
         self._learning_rate = learning_rate
-        self._optimiser_class = optimiser
 
         self._latent_array_dims = (-1, 32, 8, 16)
         self._prelatent_size = functools.reduce(lambda a, b: a * b, self._latent_array_dims[1:])
@@ -148,7 +156,7 @@ class Era5AutoEncoder(lightning.LightningModule):
         self._encoder = self._get_encoder(max_pool)
         self._decoder = self._get_decoder()
 
-        self._loss_function = loss_function
+        self._loss_function = torch.nn.L1Loss()
 
     def _get_encoder(self, max_pool):
         encoder = torch.nn.Sequential(
@@ -217,88 +225,75 @@ class Era5AutoEncoder(lightning.LightningModule):
     def predict_step(self, batch, batch_idx):
         x = batch
         y_pred = self(x)
-        return pred
+        return y_pred
 
     def configure_optimizers(self):
-        optimizer = self._optimiser_class(
-            self.parameters(),
-            self._learning_rate
-        )
-        return optimizer
+        return torch.optim.Adam(self.parameters(), lr=self._learning_rate)
 
 
-def run_training(train_ds, train_loader, val_ds, val_loader, num_epochs, learning_rate, num_channels, batch_size, current_exp=None, checkpoint_dir=None, optimizer=torch.optim.Adam) :
-    # ae_model = Era5AutoEncoder(train_ds.num_channels, True)
-    loss_function = torch.nn.L1Loss()
+def run_training(
+    train_loader,
+    val_loader,
+    num_epochs,
+    learning_rate,
+    num_channels,
+    checkpoint_dir,
+    current_exp=None,
+):
+    """Train the autoencoder and save an epoch checkpoint."""
+    ae_model = Era5AutoEncoder(num_channels, learning_rate, max_pool=False)
+    print(
+        "num parameters",
+        sum(p.numel() for p in ae_model.parameters() if p.requires_grad),
+    )
 
-    ae_model = Era5AutoEncoder(train_ds.num_channels,
-                               loss_function=loss_function,
-                               optimiser=optimizer,
-                               learning_rate=learning_rate,
-                               max_pool=False)
-
-
-    print('num parameters',sum(p.numel() for p in ae_model.parameters() if p.requires_grad))
-
-    if current_exp is not None:
-        with mlflow.start_run(experiment_id=current_exp.experiment_id) as current_run:
-            ae_model =  run_train_loop(
-                                       ae_model,
-                                       train_loader,
-                                       val_loader,
-                                       num_epochs,
-                                       batch_size,
-                                       checkpoint_dir,
-                                       use_mlflow=True,
-                                       )
-    else:
-        ae_model =  run_train_loop(ae_model,
-                                   train_loader,
-                                   val_loader,
-                                   num_epochs,
-                                   batch_size,
-                                   checkpoint_dir,
-                                   use_mlflow=False,
-                                   )
-
-    return ae_model
-        
-    
-
-def run_train_loop(ae_model,  train_loader, val_loader, num_epochs, batch_size, checkpoint_dir,use_mlflow=False):
-    train_start_dt = datetime.datetime.now()
-
-    if use_mlflow:
-        mlflow.log_param('num_epochs',num_epochs)
-        mlflow.log_param('batch_size',batch_size)
-
-    monitor_target = 'val_loss'
-    # %%
-    checkpoint_callback = lightning.pytorch.callbacks.ModelCheckpoint(dirpath=checkpoint_dir,
-                                                                      save_top_k=3,
-                                                                      monitor=monitor_target,
-                                                                      )
-    # need to set this so that on SLURM we don't get errors from the interaction between lightning and the MIG partitioning
+    checkpoint_callback = lightning.pytorch.callbacks.ModelCheckpoint(
+        dirpath=checkpoint_dir,
+        filename="era5_autoencoder_checkpoint_{epoch:03d}",
+        save_top_k=-1,
+        monitor="val_loss",
+        auto_insert_metric_name=False,
+    )
     os.environ.setdefault("NCCL_MULTI_RANK_GPU_ENABLE", "1")
-    
     trainer = lightning.Trainer(
         max_epochs=num_epochs,
         callbacks=[checkpoint_callback],
     )
-    trainer.fit(
-        model=ae_model,
-        train_dataloaders=train_loader,
-        val_dataloaders=val_loader,
-    )
 
+    def fit_and_save():
+        trainer.fit(
+            model=ae_model,
+            train_dataloaders=train_loader,
+            val_dataloaders=val_loader,
+        )
+        final_checkpoint = checkpoint_dir / "era5_ae_model.ckpt"
+        trainer.save_checkpoint(final_checkpoint)
+        if current_exp is not None:
+            mlflow.log_artifact(final_checkpoint)
+
+    if current_exp is None:
+        fit_and_save()
+    else:
+        with mlflow.start_run(experiment_id=current_exp.experiment_id):
+            mlflow.log_params({
+                "num_epochs": num_epochs,
+                "learning_rate": learning_rate,
+                "batch_size": train_loader.batch_size,
+            })
+            fit_and_save()
     return ae_model
 
-def plot_sample_prediction(select_ds, ae_model, out_dir):
+def plot_sample_prediction(select_ds, ae_model, device, out_dir):
     """
     Create a new DataArray to contain the model predictions, which can then subsequnetly use the xarray plotting interface
     """
     pred_da = xarray.DataArray(select_ds._ds_norm['temperature'][2].sel(level=850))
-    pred_arr = ae_model.forward(select_ds[2].unsqueeze(0)).detach().numpy()
+    ae_model.eval()
+    with torch.no_grad():
+        pred_arr = (
+            ae_model(select_ds[2].to(device).unsqueeze(0))
+            .cpu().numpy()
+        )
     pred_da.values = pred_arr[0,0,:,:]
     
     # plot results compared to truth
@@ -311,11 +306,10 @@ def plot_sample_prediction(select_ds, ae_model, out_dir):
 
 
 def do_evaluation(ae_model, ds1):
-
-    metrics = scores.continuous.rmse(
-        ae_model.forward(ds1).detach().numpy(),
-        ds1.numpy()
-    )
+    ae_model.eval()
+    with torch.no_grad():
+        predictions = ae_model(ds1.to(ae_model.device)).cpu().numpy()
+    metrics = scores.continuous.rmse(predictions, ds1.cpu().numpy())
     return metrics
 
 def get_cmd_args():
@@ -326,14 +320,23 @@ def get_cmd_args():
     
     parser.add_argument('--num-epochs', dest='num_epochs', type=int, default=10)
     parser.add_argument('--batch-size', dest='batch_size', type=int, default=4)
-    parser.add_argument('--config-path', dest='config_path', type=pathlib.Path, default=pathlib.Path('config.json') )
+    parser.add_argument(
+        '--config-path', dest='config_path', type=pathlib.Path,
+        default=pathlib.Path('config.json'),
+    )
     parser.add_argument('--learning-rate', dest='learning_rate', type=float, default=1e-4)
-    parser.add_argument('--model-out-dir', dest='model_out_dir' , type=pathlib.Path, default=pathlib.Path('.'))
-    parser.add_argument('--data-dir',dest='data_dir',type=pathlib.Path, default=None)
-    parser.add_argument('--dev', dest='dev', action='store_true', help='train on a subset of 100 samples for faster debugging')
-    parser.add_argument('--mlflow-url',dest='mlflow_url',type=str,default='')
-    parser.add_argument('--mlflow-port',dest='mlflow_port', type=int,default=4455)
-    parser.add_argument('--num-data-workers',dest='num_data_workers', type=int, default=4)
+    parser.add_argument(
+        '--model-out-dir', dest='model_out_dir', type=pathlib.Path,
+        default=pathlib.Path('.'),
+    )
+    parser.add_argument('--data-dir', dest='data_dir', type=pathlib.Path, default=None)
+    parser.add_argument(
+        '--dev', dest='dev', action='store_true',
+        help='train on a subset of 100 samples for faster debugging',
+    )
+    parser.add_argument('--mlflow-url', dest='mlflow_url', type=str, default='')
+    parser.add_argument('--mlflow-port', dest='mlflow_port', type=int, default=4455)
+    parser.add_argument('--num-data-workers', dest='num_data_workers', type=int, default=0)
 
     cmd_args = parser.parse_args()
     return cmd_args
@@ -352,15 +355,12 @@ def main():
 
         mlflow_server_uri, current_exp = setup_mlflow(cmd_args.mlflow_url, cmd_args.mlflow_port, exp_name)
     
-    resolution_dict = {5.625: '5.625deg'}
     var_subset = ['temperature', 'geopotential']
     pl_subset = [500, 850]   
 
     print(f'training an autoencoder on the follow variables {var_subset}\n and the following pressure levels {pl_subset}')
     current_platform = tutorial_config['platform']
     root_data_dir = get_platform_dir(current_platform, tutorial_config)
-    weatherbench_dir = root_data_dir / resolution_dict[5.625]
-    
     if cmd_args.data_dir is not None:
         wb_arco_path = cmd_args.data_dir
     else:
@@ -375,15 +375,16 @@ def main():
         datetime.datetime(2014,1,1,0,0),
     )
     
-    (wb_train_ds, wb_train_loader, wb_val_ds, wb_val_loader) = create_data_loaders(wb_arco_path, 
-                                                                                   var_subset,
-                                                                                   pl_subset,
-                                                                                   cmd_args.batch_size,
-                                                                                   train_interval,
-                                                                                   val_interval,
-                                                                                   num_data_workers=cmd_args.num_data_workers,
-                                                                                   dev=cmd_args.dev,
-                                                                                  )
+    (wb_train_ds, wb_train_loader, wb_val_ds, wb_val_loader) = create_data_loaders(
+        wb_arco_path,
+        var_subset,
+        pl_subset,
+        cmd_args.batch_size,
+        train_interval,
+        val_interval,
+        num_data_workers=cmd_args.num_data_workers,
+        dev=cmd_args.dev,
+    )
     print(f'using data at {wb_arco_path}')
 
     
@@ -396,24 +397,21 @@ def main():
         print(f'created run dir {run_dir}')
     except FileExistsError:
         print(f'run dir {run_dir} already exists')
-    ae_model = run_training(train_ds=wb_train_ds,
-                            train_loader=wb_train_loader,
-                            val_ds=wb_val_ds,
-                            val_loader=wb_val_loader,
-                            num_epochs=cmd_args.num_epochs,
-                            learning_rate=cmd_args.learning_rate,
-                            num_channels=wb_train_ds.num_channels,
-                            batch_size=cmd_args.batch_size,
-                            current_exp=current_exp,
-                            checkpoint_dir=run_dir,
-                            optimizer=torch.optim.Adam,
-                            )
+    ae_model = run_training(
+        train_loader=wb_train_loader,
+        val_loader=wb_val_loader,
+        num_epochs=cmd_args.num_epochs,
+        learning_rate=cmd_args.learning_rate,
+        num_channels=wb_train_ds.num_channels,
+        checkpoint_dir=run_dir,
+        current_exp=current_exp,
+    )
 
-
+    device = ae_model.device
     metrics_train = do_evaluation(ae_model, wb_train_ds[:10], )
     metrics_val = do_evaluation(ae_model, wb_val_ds[:10], )
 
-    plot_sample_prediction(wb_val_ds, ae_model, run_dir)
+    plot_sample_prediction(wb_val_ds, ae_model, device, run_dir)
 
     print('rmse train')
     print(metrics_train)
