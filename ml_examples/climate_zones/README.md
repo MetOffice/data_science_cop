@@ -11,14 +11,14 @@ The tutorial also demonstrates different ways of running training and related ML
 
 # Notebooks - Tutorial Pathway
 
-- [Data Exploration](ClimateZones_DataExploration.ipynb)
-- [Building a Training Pipeline](ClimateZones_TrainingPipeline.ipynb)
-- [Predictions and Visualisations](ClimateZones_InferenceVisualisation.ipynb)
-- [Model Evaluation](ClimateZones_Evaluation.ipynb)
-- [Training in PyTorch](ClimateZones_Training_Torch.ipynb)
+- [Data Exploration](climatezones_data_exploration.ipynb)
+- [Building a Training Pipeline](climatezones_training_pipeline.ipynb)
+- [Predictions and Visualisations](climatezones_inference_evaluation.ipynb)
+- [Model Evaluation](climatezones_evaluation.ipynb)
+- [Training in PyTorch](climatezones_training_torch.ipynb)
 
 Additional notebook — demonstrating functionality that is not part of the main learning pathway:
-- [Data Preparation](ClimateZones_DataPrep.ipynb)
+- [Data Preparation](climatezones_data_prep.ipynb)
 
 # Running in batch mode
 
